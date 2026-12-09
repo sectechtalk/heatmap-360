@@ -38,7 +38,10 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm ci --no-audit --no-fund
+      # --ignore-scripts: no package install script runs on the runner (none is needed; a hijacked package would run here).
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      # tests/certcred.test.mjs makes a throwaway certificate with openssl (no key is committed); install it if missing.
+      - run: command -v openssl >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq openssl)
       - run: npm run check
       - run: npm test
   secret-scan:

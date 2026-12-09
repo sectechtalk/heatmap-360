@@ -1,0 +1,18 @@
+# TLS front door for HeatMap 360 with a Let's Encrypt certificate (docs/DEPLOY-ONPREM.md step 4, option A).
+# Caddy proves it controls the name with a DNS-01 challenge (a TXT record it writes through the GoDaddy API), then
+# renews about 30 days before expiry by itself. Nothing on the Internet needs to reach this server.
+{
+	admin off
+	email {$HM360_ACME_EMAIL}
+	key_type p384
+	acme_dns godaddy {env.GODADDY_API_TOKEN}
+	auto_https disable_redirects
+}
+
+{$HM360_HOSTNAME} {
+	header Strict-Transport-Security "max-age=31536000"
+	request_body {
+		max_size 2MB
+	}
+	reverse_proxy web:3460
+}

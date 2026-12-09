@@ -25,7 +25,8 @@ anywhere. Fixing things belongs to Remediation 360.
 * **BIOS:** for HP, Lenovo and Dell, whether the vendor's update catalog has a newer BIOS; for other makers, the BIOS
   age and a link to the maker's support site.
 * **Driver updates:** which driver updates Windows Update offers this computer (the scanner only searches; it never
-  installs).
+  installs). Since scanner 1.4.1 the device list also covers software component, extension and audio processing
+  drivers, because Windows Update offers updates for those too.
 * **Health:** Defender, BitLocker, Secure Boot, TPM, firewall, free space, restart pending.
 * **Event log:** blue screens, hardware (WHEA) errors, disk errors, unexpected restarts, failed updates and crashes in
   the last 7 days, from counts per event ID (message text is never collected).
@@ -41,11 +42,20 @@ Every lookup can fail on its own. That section then says "Not checked" with the 
 
 ## Pages
 
-**New hire** (public, no sign-in; top of the left pane, as in Remediation 360)
+**New hire** (public, no sign-in; top of the left pane, as in every 360 app)
+
+* **Start here:** your first hour and what each section of the left pane is for.
+* **Project setup:** how HeatMap 360 runs on the admin desktop (a Docker container on port 3460), the update and
+  restart command, and what each part needs.
+* **Feature requests:** opens the ticket form in Remediation 360 with HeatMap 360 already chosen, so a feature request
+  or bug is filed as a change request with the person's own sign-in (no role or PIM needed).
+
+**Orientation** (public, no sign-in)
 
 * **Overview:** the page visitors land on before they elevate. What HeatMap 360 is and will not do, how a scan moves
   through it in six steps, what every page in the left pane does, a first week for a new owner, the words you will
-  hear, and what is not built yet.
+  hear, a **Keep learning** panel of free outside training (links only; HeatMap 360 runs none of it), and what is not
+  built yet.
 * **How To Guide:** seven steps from downloading the scanner to reading the results, what HeatMap 360 does at each
   step, what each component is looked up against, what the result words mean, and troubleshooting.
 * **Get the scanner:** download the scanner and upload a scan file.
@@ -61,7 +71,9 @@ Every lookup can fail on its own. That section then says "Not checked" with the 
   scanned computer, stored once: which computers run it, whether an update exists, known problems, every CVE for that
   exact version (NVD for apps, drivers and BIOS; the Microsoft Security Update Guide for Windows builds), CISA
   exploited flags, driver updates Windows Update offers, and a history of installs, version changes, removals and
-  newly found problems. Weaker NVD product matches wait for an admin's Confirm on the page. A failed lookup keeps the
+  newly found problems. Drivers and network adapters get Outdated or Current from the scan's Windows Update answer as
+  soon as the scan is imported (the CVE check still follows), and an offer that matches no listed device gets its
+  own driver-offer row. Names Windows Update reports garbled (for example `IntelÂ®`) are repaired before matching. Weaker NVD product matches wait for an admin's Confirm on the page. A failed lookup keeps the
   last good answer.
 * **Vulnerability scans** (under Scans): a placeholder, not built yet.
 * **AD posture** (under Scans, local copy only): Active Directory risk scores from 0 to 100 (lower is better) in four
@@ -130,6 +142,10 @@ the chosen timeframe. Headlines link to the source. Feeds are cached for 30 minu
 
 Every section on every page folds and starts folded, so a long page opens as a short list of headings.
 
+A bar above every page hides or shows the left pane and has a star that adds the open page (any page, including one
+scan or one case) to **Favorites**, shown there as one-click links. Both are remembered in that browser only. The
+**360 apps** switcher under the brand links to the other 360 apps, Exchange 360 included.
+
 Every button, link-button and form shows that it is working: its own wording while it waits ("Uploading…", "Building
 PDF…", "Searching…"), a spinner, no double press, then a confirmation or a red error next to it. Opening a page shows
 "Loading <page>…". New controls must do the same; `tests/busy.test.mjs` fails if one does not.
@@ -137,8 +153,8 @@ PDF…", "Searching…"), a spinner, no double press, then a confirmation or a r
 **Tools**
 
 * **How to set up:** how to set up every part of HeatMap 360: the local and hosted copies, the bot and findings job,
-  and the PingCastle, BloodHound, AD Miner, Maester and Monkey365 scans, each with what runs where and how to remove
-  it.
+  the PingCastle, BloodHound, AD Miner, Maester and Monkey365 scans, and the shared runner containers that run the
+  pull request checks, each with what runs where and how to remove it.
 * **Options:** builds the scanner command (speed test on or off, save only, wait time).
 * **Settings** (Settings Admin group, PIM-activated): which Azure storage account and table hold the findings
   table, so the storage can move without a code change.
@@ -151,7 +167,7 @@ PDF…", "Searching…"), a spinner, no double press, then a confirmation or a r
    (anonymized inventory)            validates, rate limits, scrubs                    │ push wakes the workflow
                                                                                        ▼
  .mhtml ◀─ ticket ─ GET /api/scans/<id>/report.mhtml   admin desktop: self-hosted runner → bot/run.mjs
-                                     ▲                    checks Microsoft, winget, CISA, CVE, HP/Lenovo
+                                     ▲                    checks Microsoft, winget, CISA, CVE, HP/Lenovo/Dell
  admins (Entra + active PIM group) ──┘ results pages  ◀── results/<id>.json ◀────────────┘
                                                                                        │
                                      findings table (Azure Table Storage) ◀── bot/findings.mjs (scheduled)
@@ -205,7 +221,12 @@ AI assistants (Claude Desktop, Claude Code) can read the local copy through the 
 `mcp/server.mjs`: scans, High impact, service health, the Internet pages, Bluesky and Cloudflare Radar CVEs. Setup and
 tools: [docs/MCP.md](docs/MCP.md).
 
-Hosted setup (Entra app, PIM groups, data repo token, runner, findings store, Container Apps, settings):
+**Deploy it on your own network (recommended):** one Docker host (Linux, or Windows with Docker Desktop), TLS from
+Let's Encrypt through DNS-01 or from your own CA, Entra ID sign-in (the app's own credential is a certificate, no
+secret), PIM groups, scanner roll-out, backups, updates and renewals, every step explained:
+[docs/DEPLOY-ONPREM.md](docs/DEPLOY-ONPREM.md). Security policy and release checks: [SECURITY.md](SECURITY.md).
+
+Hosted setup in Azure (Entra app, PIM groups, data repo token, runner, findings store, Container Apps, settings):
 [docs/SETUP.md](docs/SETUP.md). Design and data formats: [docs/DESIGN.md](docs/DESIGN.md).
 
 ## Rules
@@ -241,8 +262,15 @@ Hosted setup (Entra app, PIM groups, data repo token, runner, findings store, Co
 
 ## Recent changes
 
-* **New hire** section at the top of the left pane (Overview, How To Guide, Get the scanner); visitors who are not
-  elevated land on Overview, elevated admins on Scans.
+* **New hire** section at the top of the left pane (Start here, Project setup, Feature requests), with Overview, How
+  To Guide, Get the scanner and Scanner vs Intune & Defender under **Orientation**; visitors who are not elevated land
+  on Overview, elevated admins on Scans. Overview has a **Keep learning** panel.
+* **Favorites** and a left pane that hides, remembered per browser.
+* Exchange 360 in the **360 apps** switcher.
+* Repository renamed to **hm360**.
+* Inventory catalog: driver and network adapter rows are rated from the scan's Windows Update answer at import,
+  unmatched driver offers get their own rows, garbled driver names are repaired, and scanner 1.4.1 lists more driver
+  classes.
 * Article counts next to each source and new timeframes (7 days default, 3 days, 8 hours, 4 hours, 1 hour) on the news
   and Bluesky pages; each feed reads its newest 15 articles.
 * **High impact** page: newly exploited vulnerabilities, zero-day headlines and long or severe outages.
@@ -252,7 +280,7 @@ Hosted setup (Entra app, PIM groups, data repo token, runner, findings store, Co
 * **Pen tests** reading list and a **Vulnerability scans** placeholder under Scans.
 * **Are we affected?**: High impact exploits matched against the newest scan of every computer.
 * **Incident cases**: NIST lifecycle, triage and severity, playbooks with ATT&CK, timeline, hashed evidence, review PDF.
-* **Scanner vs Intune & Defender** page under New hire.
+* **Scanner vs Intune & Defender** page under Orientation.
 * **AD posture** (PingCastle), **Attack paths** (BloodHound CE and AD Miner), **Entra posture** (Maester) and
   **M365 & Azure posture** (Monkey365), plus the **How to set up** page.
 * **Chaos Monkey**: hardening tests that become Remediation 360 changes run by Intune.

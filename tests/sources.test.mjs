@@ -8,7 +8,7 @@ import { cabFirstFile, decodeXml } from '../bot/cab.mjs';
 import { nameTokens, scoreProduct, rankProducts, cveList, createNvd, matchProduct, productKey, searchWords } from '../bot/nvd.mjs';
 import { openCves, windowsProductName, monthId } from '../bot/msrc.mjs';
 import { firmwareStatus, dellModelPath, parseDellBios, DELL_INDEX } from '../bot/firmware.mjs';
-import { memoryStore, importResult, runLookups, machineItems, offerFor } from '../bot/findings.mjs';
+import { memoryStore, importResult, runLookups, machineItems, offerFor, fixText, deviceName } from '../bot/findings.mjs';
 import { isCatalogRow, isHistoryRow } from '../bot/catalog.mjs';
 import { checkInventory } from '../server/schema.mjs';
 
@@ -159,4 +159,31 @@ test('product choices: confirming a proposed product rechecks its versions with 
   assert.equal(app().CpeMatch, 'confirmed');
   assert.deepEqual(asked, ['contoso:remote_helper:2.0']);
   assert.ok([...store.rows.values()].some(e => isHistoryRow(e) && e.Change === 'product'));
+});
+
+test('drivers: the Windows Update answer shows at import, double-encoded names match, and offers with no device get their own row', async () => {
+  const inv = JSON.parse(readFileSync(new URL('./fixtures/inventory.sample.json', import.meta.url), 'utf8'));
+  const dev = inv.hardware.devices[0];
+  assert.equal(fixText('Contoso\u00c2\u00ae Wireless Manageability Driver extension'), 'Contoso\u00ae Wireless Manageability Driver extension');
+  assert.equal(fixText('Caf\u00e9 \u00ae'), 'Caf\u00e9 \u00ae', 'real Latin-1 text is left alone');
+  assert.equal(deviceName('Contoso(R) Net  Adapter'), deviceName('contoso\u00c2\u00ae net adapter'));
+  const updates = [
+    { model: `${dev.name.replace(/\(R\)/g, '')}`.replace(/^(\S+)/, '$1\u00c2\u00ae'), title: 'Contoso - Net - 999.0.0.1', date: '2026-10-01' },
+    { model: 'Contoso Voice Clarity', manufacturer: 'Contoso', class: 'AudioProcessingObject', title: 'Contoso AudioProcessingObject 1.0.4.5', date: '2026-09-01' },
+  ];
+  const store = memoryStore();
+  await importResult(store, { schema: 'hm360.result/1', id: '20261112180000-abcdef01', receivedAt: '2026-11-12T18:01:00Z', inventory: { ...inv, driverUpdates: { checked: true, updates } } });
+  const cat = [...store.rows.values()].filter(isCatalogRow);
+  const drv = cat.find(e => e.Kind === 'driver' && e.Name === dev.name);
+  assert.equal(drv.LookupStatus, 'outdated', 'no lookup run needed for the Windows Update answer');
+  assert.equal(drv.LatestVersion, '999.0.0.1');
+  assert.equal(drv.NeedsCheck, true, 'the NVD check still follows');
+  const other = cat.find(e => e.Kind === 'driver' && e.Name !== dev.name);
+  if (other) assert.equal(other.LookupStatus, 'current', 'a device with no offer is current at once');
+  const offer = cat.find(e => e.Kind === 'driver-offer');
+  assert.equal(offer.Name, 'Contoso Voice Clarity');
+  assert.equal(offer.Status, 'Outdated');
+  assert.equal(offer.LatestVersion, '1.0.4.5');
+  assert.equal(cat.filter(e => e.Kind === 'driver-offer').length, 1, 'the matched offer is not repeated as its own row');
+  assert.ok((await machineItems(store, inv.machineId)).some(e => e.Kind === 'driver-offer' && e.LatestVersion === '1.0.4.5'));
 });

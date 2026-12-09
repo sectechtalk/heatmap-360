@@ -174,7 +174,11 @@ for vulnerabilities, updates and known problems, with a history.
   instead: every CVE fixed in a later build of the same Windows version, with its KB and exploited flag. No key; NVD
   requests are spaced 6.5 s apart. Product matches are kept 30 days in the `product` partition.
 - **Driver updates for every brand** (scanner 1.4.0): the scanner asks Windows Update which driver updates it offers
-  that computer (search only) and the import puts the offer on the driver version's catalog row.
+  that computer (search only) and the import puts the offer on the driver version's catalog row, with the answer
+  (Outdated or Current) shown at once; the next findings run adds the NVD CVE check. An offer that matches no device
+  in the scan becomes its own `driver-offer` row (installed version unknown), so no offer is lost. Scanner 1.4.1 also
+  lists software components, driver extensions and audio effects, which Windows Update offers drivers for. Names
+  Windows Update reports double-encoded ("IntelÂ®") are read back as UTF-8 before matching.
 - **Dell BIOS**: Dell's catalog index and per-model catalogs (`.cab`, unpacked by `bot/cab.mjs`), keyed by the 4-hex
   system ID the scanner sends for Dell computers only.
 

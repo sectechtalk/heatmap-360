@@ -74,22 +74,34 @@ test('theme: a stored choice wins, otherwise the OS setting; toggling stores the
 test('rail: collapsible section headers and a unique shared icon for every page (360 rail standard)', async () => {
   const { ICONS_360 } = await import('../public/360-icons.js');
   const rail = html.slice(html.indexOf('<nav class="rail"'), html.indexOf('</nav>'));
-  const pages = [...rail.matchAll(/data-route="([a-z]+)"><span data-nav-icon="([a-z0-9-]+)"><\/span>/g)];
+  const pages = [...rail.matchAll(/data-route="([a-z-]+)"><span data-nav-icon="([a-z0-9-]+)"><\/span>/g)];
   assert.equal(pages.length, [...rail.matchAll(/class="nav-item/g)].length, 'every page link has an icon');
   const icons = pages.map(m => m[2]);
   assert.deepEqual(icons.filter((n, i) => icons.indexOf(n) !== i), []);
   for (const n of icons) assert.ok(ICONS_360[n], n);
-  assert.equal([...rail.matchAll(/<button type="button" class="nav-label" aria-expanded="true" data-section="[a-z-]+"><span>[^<]+<\/span><span class="nav-chevron" aria-hidden="true"><\/span><\/button>/g)].length, 3);
+  assert.equal([...rail.matchAll(/<button type="button" class="nav-label" aria-expanded="true" data-section="[a-z-]+"><span>[^<]+<\/span><span class="nav-chevron" aria-hidden="true"><\/span><\/button>/g)].length, 4);
   assert.doesNotMatch(css, /\.nav-(label|item) \{[^}]*font-size/, 'header and link sizes come from 360-base.css');
 });
 
-test('New hire is the first rail section, above Results, with Overview, How To Guide, Get the scanner and Scanner vs Intune & Defender', () => {
+test('New hire is the first rail section (Start here, Project setup, Feature requests), then Orientation, Results, Tools', () => {
   const rail = html.slice(html.indexOf('<nav class="rail"'), html.indexOf('</nav>'));
   const sections = [...rail.matchAll(/data-section="([a-z-]+)"><span>([^<]+)<\/span>/g)].map(m => [m[1], m[2]]);
-  assert.deepEqual(sections, [['new-hire', 'New hire'], ['results', 'Results'], ['tools', 'Tools']]);
+  assert.deepEqual(sections, [['new-hire', 'New hire'], ['orientation', 'Orientation'], ['results', 'Results'], ['tools', 'Tools']]);
   assert.doesNotMatch(html, /Get started/);
-  const hire = rail.slice(rail.indexOf('data-section="new-hire"'), rail.indexOf('data-section="results"'));
-  assert.deepEqual([...hire.matchAll(/data-route="([a-z]+)"/g)].map(m => m[1]), ['overview', 'guide', 'scanner', 'compare']);
+  const hire = rail.slice(rail.indexOf('data-section="new-hire"'), rail.indexOf('data-section="orientation"'));
+  assert.deepEqual([...hire.matchAll(/data-route="([a-z-]+)"/g)].map(m => m[1]), ['start', 'project-setup', 'feedback']);
+  const orientation = rail.slice(rail.indexOf('data-section="orientation"'), rail.indexOf('data-section="results"'));
+  assert.deepEqual([...orientation.matchAll(/data-route="([a-z-]+)"/g)].map(m => m[1]), ['overview', 'guide', 'scanner', 'compare']);
+});
+
+test('Start here and Project setup: routed, public, built with h() (no innerHTML), and Project setup gives the port and restart command', () => {
+  const app = read('app.js'), nh = read('newhire.js');
+  assert.match(app, /name === 'start' \? viewStart\(\) : name === 'project-setup' \? viewProjectSetup\(\)/);
+  assert.match(html, /<script src="newhire.js"><\/script>\n  <script src="app.js"><\/script>/);
+  assert.doesNotMatch(nh, /innerHTML/);
+  assert.match(nh, /http:\/\/localhost:3460/);
+  assert.match(nh, /git pull; docker compose up -d --build/);
+  for (const href of [...nh.matchAll(/'(#[a-z-]+)'/g)].map(m => m[1])) assert.match(html, new RegExp(`href="${href}"`), href);
 });
 
 test('Overview: routed, the landing page before elevation, explains every area and lists what is not built yet', () => {
@@ -98,8 +110,16 @@ test('Overview: routed, the landing page before elevation, explains every area a
   assert.match(app, /me\?\.elevated \? 'scans' : 'overview'/);
   assert.match(app, /h\('h1', \{\}, 'Welcome to HeatMap 360'\)/);
   const block = app.slice(app.indexOf('const OVERVIEW_AREAS'), app.indexOf('const OVERVIEW_FIRST_STEPS'));
-  for (const route of [...html.matchAll(/data-route="([a-z]+)"/g)].map(m => m[1])) assert.match(block, new RegExp(`'#${route}'`), `Overview describes #${route}`);
+  for (const route of [...html.matchAll(/data-route="([a-z-]+)"/g)].map(m => m[1])) assert.match(block, new RegExp(`'#${route}'`), `Overview describes #${route}`);
   for (const planned of ['Matching scans against the news', 'AI-assisted lookups', 'Posts on the x.com page']) assert.match(app.slice(app.indexOf('const OVERVIEW_NOT_BUILT')), new RegExp(planned));
+});
+
+test('Feature requests: opens r360 #feedback with HeatMap 360 chosen, in a new tab (owner, 2026-12-04)', () => {
+  const app = read('app.js');
+  assert.match(html, /<a class="nav-item" href="#feedback" data-route="feedback"><span data-nav-icon="ticket"><\/span>Feature requests<\/a>/);
+  assert.match(app, /name === 'feedback' \? viewFeedback\(\)/);
+  assert.match(app, /const feedbackLink = \(\) => `\$\{R360_URL\}\/#feedback\/\$\{encodeURIComponent\('HeatMap 360'\)\}`;/);
+  assert.match(app.slice(app.indexOf('function viewFeedback')), /target: '_blank', rel: 'noopener', busy: 'Opening r360…'/);
 });
 
 test('Scanner vs Intune & Defender: routed, public, and sourced', () => {
@@ -112,7 +132,7 @@ test('Scanner vs Intune & Defender: routed, public, and sourced', () => {
 
 test('How To Guide: routed, linked from the scanner page, and it says lookups find known issues and AI will be used', () => {
   const app = read('app.js');
-  const hire = html.slice(html.indexOf('data-section="new-hire"'), html.indexOf('data-section="results"'));
+  const hire = html.slice(html.indexOf('data-section="orientation"'), html.indexOf('data-section="results"'));
   assert.match(hire, /<a class="nav-item" href="#guide" data-route="guide"><span data-nav-icon="book-open"><\/span>How To Guide<\/a>/);
   assert.match(app, /name === 'guide' \? viewGuide\(\)/);
   assert.match(app, /h\('a', \{ href: '#guide' \}, 'Read the How To Guide'\)/);

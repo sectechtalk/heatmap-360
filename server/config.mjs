@@ -14,6 +14,7 @@ export function loadConfig(env = process.env, root = process.cwd()) {
       : { kind: 'local', dir: path.resolve(env.HM360_DATA_DIR || path.join(root, 'data', 'exchange')) },
     entra: env.HM360_TENANT_ID && env.HM360_CLIENT_ID ? {
       tenantId: env.HM360_TENANT_ID, clientId: env.HM360_CLIENT_ID, miClientId: env.HM360_MI_CLIENT_ID || '',
+      clientCertFile: env.HM360_CLIENT_CERT_FILE || '', clientKeyFile: env.HM360_CLIENT_KEY_FILE || '',
       adminGroupId: env.HM360_ADMIN_GROUP_ID || '', projectAdminGroupId: env.HM360_PROJECT_ADMIN_GROUP_ID || '', redirectUri: env.HM360_REDIRECT_URI || `${publicUrl}/auth/callback`,
     } : null,
     // Local development only: treat the browser as an elevated admin. Refused in production and when Entra or the GitHub

@@ -1,4 +1,4 @@
-// HeatMap 360 UI. Plain DOM (CSP: script-src 'self'), hash routes: #scans, #scan/<id>, #pentests, #vulnscans, #adposture, #attackpaths, #entraposture, #cloudposture, #chaosmonkey, #setup, #attention, #affected, #catalog, #cases, #case/<id>, #cloud, #exploits, #cves, #patches, #x, #bluesky, #services, #options, #settings, #overview, #guide, #scanner, #compare.
+// HeatMap 360 UI. Plain DOM (CSP: script-src 'self'), hash routes: #scans, #scan/<id>, #pentests, #vulnscans, #adposture, #attackpaths, #entraposture, #cloudposture, #chaosmonkey, #setup, #attention, #affected, #catalog, #cases, #case/<id>, #cloud, #exploits, #cves, #patches, #x, #bluesky, #services, #options, #settings, #overview, #guide, #scanner, #compare, #feedback, #start, #project-setup.
 'use strict';
 const $ = s => document.querySelector(s);
 function h(tag, props, ...kids) {
@@ -1357,6 +1357,18 @@ const RUNS_ON = { probe: 'Probe', local: 'This machine', ad: 'AD read' };
 // referrer (referrerpolicy="origin" on this link; the rest of HeatMap sends none).
 const R360_URL = 'http://localhost:3660';
 const r360Link = id => `${R360_URL}/#new/chaos-${encodeURIComponent(id)}?from=heatmap-360`;
+// New hire > Feature requests (owner, 2026-12-04: the Feature requests page in every 360 app). HeatMap runs locally with
+// no sign-in, so it has no token for r360's API. The button opens r360's own Feature requests page with HeatMap 360
+// chosen; anyone signed in to r360 files an R360-CHG change request there with their own sign-in, no role or PIM.
+const feedbackLink = () => `${R360_URL}/#feedback/${encodeURIComponent('HeatMap 360')}`;
+function viewFeedback() {
+  return [
+    h('div', { class: 'page-head' }, h('div', {}, h('h1', {}, 'Feature requests'),
+      h('p', { class: 'overview-lead' }, 'Ask for a new HeatMap 360 feature or report a bug. It is filed as an R360-CHG change request in r360, the same as for every other 360 app, with your own sign-in so it shows who asked. No role and no PIM activation needed.'))),
+    h('p', {}, h('a', { class: 'btn primary', id: 'feedback-open', href: feedbackLink(), target: '_blank', rel: 'noopener', busy: 'Opening r360…', done: 'Opened in a new tab' }, 'Open the ticket form in r360')),
+    h('p', { class: 'muted small' }, 'It opens in a new tab with HeatMap 360 already chosen. If r360 asks you to sign in, use your work account; you come back to the form. What you type there is kept in that browser until it is filed. If the tab says it can\'t connect, r360 is not running on this computer: start it and try again.'),
+  ];
+}
 function chaosCard([tier, , id, name, proves, how]) {
   return h('article', { class: 'cm-card' },
     h('div', { class: 'cm-top' }, h('span', { class: 'cm-id' }, id), h('strong', {}, name), chip(tier === 'probe' ? 'info' : 'unknown', RUNS_ON[tier])),
@@ -1546,6 +1558,11 @@ const OVERVIEW_FLOW = [
 ];
 const OVERVIEW_AREAS = [
   ['New hire', 'Open to everyone, no sign-in.', [
+    ['Start here', 'Your first hour and what each menu section is for.', '#start'],
+    ['Project setup', 'How HeatMap 360 runs on this PC (Docker, port 3460), the update and restart command, and what each part needs.', '#project-setup'],
+    ['Feature requests', 'Ask for a new feature or report a bug: opens the ticket form in r360 with HeatMap 360 chosen. Filed with your own r360 sign-in, no role or PIM.', '#feedback'],
+  ]],
+  ['Orientation', 'Open to everyone, no sign-in.', [
     ['Overview', 'This page.', '#overview'],
     ['How To Guide', 'One scan end to end: each step, what happens behind it, what the result words mean, and troubleshooting.', '#guide'],
     ['Get the scanner', 'Download the scanner, upload a scan file and fetch your results (.mhtml).', '#scanner'],
@@ -1595,6 +1612,10 @@ const OVERVIEW_TERMS = [
   ['winget catalog', 'Microsoft’s public catalog of Windows apps. HeatMap 360 reads the newest version of each app from it.'],
   ['PIM', 'Privileged Identity Management. Admin access in HeatMap 360 is never permanent: you activate it when you need it, and it ends after 8 hours.'],
 ];
+// Free outside training for new owners. Links only: HeatMap 360 never runs these labs. Checked 2026-12-04.
+const OVERVIEW_LEARNING = [
+  ['HackPath', 'https://hackpath.beacon.host/', 'A free cybersecurity academy: learning paths, 300+ modules, hands-on labs and quizzes, with a roadmap and catalog. Use it to understand the attacks behind the findings on [AD posture], [Attack paths] and [Chaos Monkey]. Practice only on systems you own or have written permission to test.'],
+];
 const OVERVIEW_NOT_BUILT = [
   'Matching scans against the news and social feeds, with a verdict per product (the exploits on High impact are already matched on Are we affected?).',
   'AI-assisted lookups of known issues for each component.',
@@ -1623,6 +1644,7 @@ function viewOverview() {
     h('div', { class: 'grid-2' },
       panel('Your first week', null, h('ol', { class: 'steps-list' }, OVERVIEW_FIRST_STEPS.map(([title, text]) => h('li', {}, h('strong', {}, title), h('p', { class: 'muted small' }, rich(text)))))),
       panel('Words you will hear', null, h('dl', { class: 'kv' }, OVERVIEW_TERMS.map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])))),
+    panel('Keep learning', 'Free outside training. Opens in a new tab', h('dl', { class: 'kv' }, OVERVIEW_LEARNING.map(([name, href, text]) => [h('dt', {}, link(href, name)), h('dd', {}, rich(text))]))),
     panel('Not built yet', 'So nobody goes looking for them', h('ul', {}, OVERVIEW_NOT_BUILT.map(t => h('li', {}, t)))),
     h('div', { class: 'row' }, h('a', { class: 'btn primary', href: '#guide' }, 'Next: the How To Guide'), h('a', { class: 'btn', href: '#scanner' }, 'Get the scanner')),
   ];
@@ -2141,11 +2163,70 @@ async function viewCatalog() {
   return [head, body];
 }
 
+// ---------- favorites and a hideable rail (asked 2026-11-29) ----------
+// The bar above every page: a button that hides or shows the left pane, a star that adds the open page to Favorites or
+// takes it off, and the favorite pages as one-click links. Both are remembered in this browser (hm360.favorites,
+// hm360.railHidden); with storage blocked they still work until the page is reloaded. Any page can be a favorite,
+// including one scan or one case. At phone width the rail is a drawer behind Menu, so the hide button is not shown.
+const favorites = {
+  list() { const v = prefs.get('favorites', []); return Array.isArray(v) ? v.filter(f => f && typeof f.hash === 'string' && typeof f.label === 'string') : []; },
+  has(hash) { return this.list().some(f => f.hash === hash); },
+  toggle(hash, label) {
+    const list = this.list();
+    const next = list.some(f => f.hash === hash) ? list.filter(f => f.hash !== hash) : [...list, { hash, label }];
+    prefs.set('favorites', next);
+    return next.some(f => f.hash === hash);
+  },
+};
+const railHidden = () => prefs.get('railHidden', false) === true;
+const applyRail = hidden => document.body.classList.toggle('rail-hidden', hidden);
+applyRail(railHidden());
+// What a favorite is called: its rail entry, else the page's own heading (one scan, one case), else the page name.
+function pageLabel(hash) {
+  const [name] = hash.split('/');
+  const nav = !hash.includes('/') && document.querySelector(`.nav-item[data-route="${name}"]`);
+  return (nav?.textContent || $('#view h1')?.textContent || PAGE_NAMES[name] || hash).trim().slice(0, 80);
+}
+const starText = on => (on ? '★ In favorites' : '☆ Add to favorites');
+const railText = hidden => (hidden ? 'Show menu' : 'Hide menu');
+function renderTopbar(hash) {
+  const bar = $('#topbar');
+  if (!bar) return;
+  const on = favorites.has(hash);
+  // The busy wording lives in the props object so it can follow the button's new state for the next press.
+  const railProps = { class: 'btn sm rail-btn', type: 'button', 'aria-controls': 'rail', 'aria-pressed': String(railHidden()), busy: railHidden() ? 'Showing the menu…' : 'Hiding the menu…',
+    onclick: async () => {
+      const hidden = !railHidden();
+      prefs.set('railHidden', hidden); applyRail(hidden);
+      railBtn.setAttribute('aria-pressed', String(hidden));
+      railProps.busy = hidden ? 'Showing the menu…' : 'Hiding the menu…';
+      railBtn._idle = [railText(hidden)]; // busy() puts this label back when it finishes
+    } };
+  const railBtn = h('button', railProps, railText(railHidden()));
+  const starProps = { class: `btn sm fav-star${on ? ' is-fav' : ''}`, type: 'button', 'aria-pressed': String(on), busy: on ? 'Removing from favorites…' : 'Adding to favorites…',
+    onclick: async () => {
+      const now = favorites.toggle(hash, pageLabel(hash));
+      star.classList.toggle('is-fav', now); star.setAttribute('aria-pressed', String(now));
+      starProps.busy = now ? 'Removing from favorites…' : 'Adding to favorites…';
+      star._idle = [starText(now)];
+      bar.querySelector('.fav-list')?.replaceWith(favList(hash));
+    } };
+  const star = h('button', starProps, starText(on));
+  bar.replaceChildren(railBtn, star, favList(hash));
+}
+function favList(current) {
+  const list = favorites.list();
+  return h('nav', { class: 'fav-list', 'aria-label': 'Favorite pages' },
+    h('span', { class: 'fav-title' }, 'Favorites'),
+    list.length ? list.map(f => h('a', { class: 'fav-link', href: `#${f.hash}`, 'aria-current': f.hash === current ? 'page' : 'false' }, f.label))
+      : h('span', { class: 'muted small' }, 'None yet. Open a page and press Add to favorites.'));
+}
+
 // ---------- router ----------
 // Page loads give the same feedback as buttons: a spinner on the link that was pressed and on the page's rail entry,
 // and "Loading <page>…" in the status bar until the page is on screen (or the reason it could not load).
 const PAGE_NAMES = { scans: 'Scans', scan: 'the scan', pentests: 'Pen tests', vulnscans: 'Vulnerability scans', adposture: 'AD posture', attackpaths: 'Attack paths', entraposture: 'Entra posture', cloudposture: 'M365 & Azure posture', chaosmonkey: 'Chaos Monkey', setup: 'How to set up', attention: 'High impact', affected: 'Are we affected?', catalog: 'Inventory catalog', cases: 'Incident cases', case: 'the case', cloud: 'Internet - Cloud Services', exploits: 'Internet - Exploits', cves: 'Cloudflare Radar CVEs', patches: 'Internet - Patches',
-  x: 'x.com', bluesky: 'Bluesky', services: 'Service health', options: 'Options', actions: 'Options', settings: 'Settings', overview: 'Overview', guide: 'the How To Guide', scanner: 'Get the scanner' };
+  x: 'x.com', bluesky: 'Bluesky', services: 'Service health', options: 'Options', actions: 'Options', settings: 'Settings', overview: 'Overview', guide: 'the How To Guide', scanner: 'Get the scanner', feedback: 'Feature requests', start: 'Start here', 'project-setup': 'Project setup' };
 let pressedLink = null, routeSeq = 0, foldPage = null;
 async function route() {
   const hash = location.hash.slice(1) || (me?.elevated ? 'scans' : 'overview');
@@ -2165,7 +2246,7 @@ async function route() {
   let failed = null;
   try {
     const content = name === 'scan' ? await viewScan(arg) : name === 'options' || name === 'actions' ? viewOptions() : name === 'services' ? await viewServices() : name === 'attention' ? await viewAttention() : name === 'affected' ? await viewAffected() : name === 'catalog' ? await viewCatalog() : name === 'cases' ? await viewCases() : name === 'case' ? await viewCase(arg)
-      : Object.hasOwn(NEWS_TITLES, name) ? await viewNews(name) : name === 'cves' ? await viewCves() : name === 'x' ? viewX() : name === 'pentests' ? viewPenTests() : name === 'vulnscans' ? viewVulnScans() : name === 'adposture' ? await viewAdPosture() : name === 'attackpaths' ? await viewAttackPaths() : name === 'entraposture' ? await viewEntraPosture() : name === 'cloudposture' ? await viewM365Posture() : name === 'chaosmonkey' ? viewChaosMonkey() : name === 'setup' ? viewSetup() : name === 'bluesky' ? await viewBluesky() : name === 'settings' ? await viewSettings() : name === 'scanner' ? viewScanner() : name === 'guide' ? viewGuide() : name === 'compare' ? viewCompare() : name === 'overview' ? viewOverview() : await viewScans();
+      : Object.hasOwn(NEWS_TITLES, name) ? await viewNews(name) : name === 'cves' ? await viewCves() : name === 'x' ? viewX() : name === 'pentests' ? viewPenTests() : name === 'vulnscans' ? viewVulnScans() : name === 'adposture' ? await viewAdPosture() : name === 'attackpaths' ? await viewAttackPaths() : name === 'entraposture' ? await viewEntraPosture() : name === 'cloudposture' ? await viewM365Posture() : name === 'chaosmonkey' ? viewChaosMonkey() : name === 'setup' ? viewSetup() : name === 'bluesky' ? await viewBluesky() : name === 'settings' ? await viewSettings() : name === 'scanner' ? viewScanner() : name === 'guide' ? viewGuide() : name === 'compare' ? viewCompare() : name === 'feedback' ? viewFeedback() : name === 'start' ? viewStart() : name === 'project-setup' ? viewProjectSetup() : name === 'overview' ? viewOverview() : await viewScans();
     if (seq !== routeSeq) { act.done(); return; } // a newer page was asked for while this one loaded
     view.classList.toggle('wide', ['services', 'cloud', 'exploits', 'cves', 'patches', 'bluesky', 'attention', 'affected', 'catalog', 'cases', 'case', 'adposture', 'attackpaths', 'entraposture', 'cloudposture', 'chaosmonkey'].includes(name));
     view.replaceChildren(...[content].flat().filter(Boolean));
@@ -2177,6 +2258,8 @@ async function route() {
     failed = e;
     view.replaceChildren(h('p', { class: 'callout bad' }, `Could not load this page: ${e.message}`));
   }
+  renderTopbar(hash);
+  $('#topbar')?.classList.toggle('wide', view.classList.contains('wide'));
   spinning.forEach(el => el.classList.remove('is-loading'));
   if (failed) act.fail(`Could not load ${page}: ${failed.message}`); else act.done();
   window.scrollTo(0, 0);

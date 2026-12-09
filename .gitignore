@@ -13,3 +13,10 @@ data/
 .DS_Store
 Thumbs.db
 
+
+# On-prem settings file (IDs only, but keep it out of git)
+deploy/onprem/.env
+deploy/onprem/dns.env
+
+# CodeScanner 360 local scan output
+.cs360-out/

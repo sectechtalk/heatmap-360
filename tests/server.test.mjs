@@ -245,3 +245,46 @@ test('inventory catalog: admins confirm or reject a product match; the page sees
     assert.equal((await (await fetch(`${base}/api/admin/catalog`)).json()).items[0].product.choice, null);
   } finally { server.close(); }
 });
+
+test('local dev-admin mode answers only loopback host names (no DNS rebinding)', async () => {
+  const { isLoopbackHost } = await import('../server/index.mjs');
+  for (const h of ['localhost', 'localhost:3460', '127.0.0.1:3460', '[::1]:3460', 'LOCALHOST:3460']) assert.equal(isLoopbackHost(h), true, h);
+  for (const h of ['', 'evil.contoso.example', 'localhost.contoso.example:3460', '127.0.0.1.nip.io', '10.0.0.5:3460', 'localhost:3460@evil']) assert.equal(isLoopbackHost(h), false, h);
+  const { request } = await import('node:http');
+  const get = (port, host) => new Promise((resolve, reject) => {
+    request({ host: '127.0.0.1', port, path: '/api/admin/scans', headers: { host } }, r => { r.resume(); resolve(r.statusCode); }).on('error', reject).end();
+  });
+  const b = await start({ HM360_DEV_ADMIN: '1' });
+  try {
+    const port = b.server.address().port;
+    assert.equal(await get(port, `localhost:${port}`), 200);
+    assert.equal(await get(port, `rebind.contoso.example:${port}`), 421);
+  } finally { b.server.close(); }
+  const signedIn = await start({});
+  try { assert.equal(await get(signedIn.server.address().port, 'heatmap-360.contoso.example'), 401); } finally { signedIn.server.close(); }
+});
+
+test('every response carries the browser isolation headers', async () => {
+  const b = await start({});
+  try {
+    const r = await fetch(`${b.base}/api/health`);
+    assert.equal(r.headers.get('cross-origin-opener-policy'), 'same-origin');
+    assert.equal(r.headers.get('cross-origin-resource-policy'), 'same-origin');
+    assert.match(r.headers.get('permissions-policy'), /camera=\(\)/);
+    assert.equal(r.headers.get('x-content-type-options'), 'nosniff');
+    assert.match(r.headers.get('content-security-policy'), /frame-ancestors 'none'/);
+  } finally { b.server.close(); }
+});
+
+test('the runtime image has no npm CLI and takes Debian security fixes', () => {
+  const docker = readFileSync(new URL('../Dockerfile', import.meta.url), 'utf8');
+  const final = docker.slice(docker.lastIndexOf('\nFROM '));
+  assert.match(final, /apt-get upgrade/);
+  assert.match(final, /rm -rf [^\n]*\/usr\/local\/lib\/node_modules\/npm/);
+  assert.doesNotMatch(final, /\bnpm (ci|install)\b/);
+});
+
+test('the bot workflow pins actions to a commit', () => {
+  const yml = readFileSync(new URL('../bot/process.yml', import.meta.url), 'utf8');
+  for (const m of yml.matchAll(/uses:\s*(\S+)/g)) assert.match(m[1], /@[0-9a-f]{40}$/, m[1]);
+});

@@ -122,7 +122,7 @@ const omit = (o, ...names) => Object.fromEntries(Object.entries(o || {}).filter(
 
 export const CATEGORY = {
   os: 'Windows', 'windows-update': 'Patch', app: 'Application', 'winget-package': 'Application', bios: 'Firmware',
-  driver: 'Driver', baseboard: 'Hardware', cpu: 'Hardware', memory: 'Hardware', battery: 'Hardware', disk: 'Disk', volume: 'Disk',
+  driver: 'Driver', 'driver-offer': 'Driver', baseboard: 'Hardware', cpu: 'Hardware', memory: 'Hardware', battery: 'Hardware', disk: 'Disk', volume: 'Disk',
   'network-adapter': 'Network', 'network-setting': 'Network', wifi: 'Network', 'network-health': 'Network',
   security: 'Security', event: 'Events', 'scan-error': 'Scan',
 };
@@ -144,10 +144,10 @@ const NOTE = {
 // One row per item in the inventory. Pure: no I/O.
 export function inventoryRows(inv) {
   const rows = [];
-  const add = (kind, item_key, { name = null, vendor = null, version = null, item_date = null, detail = null } = {}) => {
-    const lookup_status = LOOKUP.has(kind) ? 'pending' : NO_SOURCE_YET.has(kind) ? 'not-checked' : 'n/a';
-    const lookup_note = lookup_status === 'pending' ? null : kind === 'windows-update' ? NOTE['windows-update'] : lookup_status === 'not-checked' ? NOTE.noSource : NOTE.measurement;
-    rows.push({ kind, item_key, name: s(name), vendor: s(vendor), version: s(version), item_date: s(item_date), detail: json(detail), lookup_status, lookup_note });
+  const add = (kind, item_key, { name = null, vendor = null, version = null, item_date = null, detail = null, answer = null } = {}) => {
+    const lookup_status = answer?.lookup || (LOOKUP.has(kind) ? 'pending' : NO_SOURCE_YET.has(kind) ? 'not-checked' : 'n/a');
+    const lookup_note = answer ? answer.note : lookup_status === 'pending' ? null : kind === 'windows-update' ? NOTE['windows-update'] : lookup_status === 'not-checked' ? NOTE.noSource : NOTE.measurement;
+    rows.push({ kind, item_key, name: s(name), vendor: s(vendor), version: s(version), item_date: s(item_date), detail: json(detail), lookup_status, lookup_note, answer });
   };
   const o = inv.os;
   if (o?.build || o?.name) {
@@ -177,6 +177,23 @@ export function inventoryRows(inv) {
     if (!a?.description) continue;
     add('network-adapter', key(a.description), { name: a.description, vendor: a.driverProvider, version: a.driverVersion, item_date: a.driverDate, detail: omit(a, 'description', 'driverProvider', 'driverVersion', 'driverDate', 'settings') });
     for (const st of a.settings || []) if (st?.keyword) add('network-setting', key(a.description, st.keyword), { name: st.name || st.keyword, version: st.value, detail: { adapter: a.description, keyword: st.keyword } });
+  }
+  // Windows Update offers that match no device in the scan (software components, driver extensions, audio effects the
+  // device list does not carry): kept as their own driver rows so no offer is lost. The installed version is unknown.
+  if (inv.driverUpdates?.checked) {
+    const names = new Set(rows.filter(r => r.kind === 'driver' || r.kind === 'network-adapter').map(r => deviceName(r.name)));
+    const offered = new Map();
+    for (const u of inv.driverUpdates.updates || []) {
+      const model = fixText(u?.model);
+      if (!model || names.has(deviceName(model))) continue;
+      const o = offerOf(u), k = deviceName(model), had = offered.get(k);
+      if (!had || (o.version && had.o.version ? compareVersions(o.version, had.o.version) > 0 : (o.date || '') > (had.o.date || ''))) offered.set(k, { u, o, model });
+    }
+    for (const { u, o, model } of offered.values()) {
+      add('driver-offer', key(model), { name: model, vendor: fixText(u.manufacturer || u.provider), item_date: o.date, detail: { class: u.class || null },
+        answer: { lookup: 'outdated', latest: o.version, latestDate: o.date, checked: null,
+          note: `Windows Update offers ${o.version || `a driver dated ${o.date}`}${o.title ? ` ("${o.title}")` : ''} for a component the scan does not list as a device, so the installed version is not known. Install it through Windows Update or the maker's tool.` } });
+    }
   }
   if (inv.network?.wifi) add('wifi', 'wifi', { name: 'Wi-Fi link', detail: inv.network.wifi });
 
@@ -286,13 +303,23 @@ const columnsLookup = e => ({ lookup: e.LookupStatus, latest: e.LatestVersion, l
 // install history row. Returns the number of rows written (0 when skipped).
 // The Windows Update driver offer for an installed device: same model name, and newer than what is installed (by the
 // version in the offer's title when there is one, else by date).
+// Windows Update sometimes reports names double-encoded ("IntelÂ® ..."): read them back as UTF-8 when that is what
+// happened. deviceName() compares names without case, (R)/(TM) marks or extra spaces.
+export function fixText(v) {
+  const t = s(v);
+  if (!t || !/[ÃÂâ][\u0080-\u00ff]/.test(t) || /[^\u0000-\u00ff]/.test(t)) return t;
+  const back = Buffer.from(t, 'latin1').toString('utf8');
+  return back.includes('\ufffd') ? t : back;
+}
+export const deviceName = v => lower(fixText(v)).replace(/\((r|tm|c)\)|[®™©]/g, ' ').replace(/\s+/g, ' ').trim();
+const offerOf = u => ({ version: (String(u.title || '').match(/(\d+(?:\.\d+){1,})\s*$/) || [])[1] || null, date: u.date || null, title: u.title ? fixText(u.title).slice(0, 200) : null });
 export function offerFor(row, updates) {
-  const name = lower(row.name);
+  const name = deviceName(row.name);
   for (const u of updates) {
-    if (!u?.model || lower(u.model) !== name) continue;
-    const version = (String(u.title || '').match(/(\d+(?:\.\d+){1,})\s*$/) || [])[1] || null;
-    const newer = version && row.version ? compareVersions(version, row.version) > 0 : u.date && row.item_date ? u.date > row.item_date : true;
-    if (newer) return { version, date: u.date || null, title: u.title ? String(u.title).slice(0, 200) : null };
+    if (!u?.model || deviceName(u.model) !== name) continue;
+    const o = offerOf(u);
+    const newer = o.version && row.version ? compareVersions(o.version, row.version) > 0 : u.date && row.item_date ? u.date > row.item_date : true;
+    if (newer) return o;
   }
   return null;
 }
@@ -341,8 +368,14 @@ export async function importResult(store, result) {
     let row = catalogOut.get(ck) || catalog.get(ck);
     if (!row) {
       row = { ...ref, Category: CATEGORY[r.kind] ?? 'Other', Kind: r.kind, ItemKey: String(r.item_key).replace(/#\d+$/, ''), Name: r.name, Vendor: r.vendor, Version: r.version,
-        ItemDate: r.item_date, Detail: detail.catalog, FirstSeen: seen, LastSeen: seen, ...lookupColumns({ lookup: r.lookup_status, note: r.lookup_note }) };
+        ItemDate: r.item_date, Detail: detail.catalog, FirstSeen: seen, LastSeen: seen, ...lookupColumns({ lookup: r.lookup_status, note: r.lookup_note, ...(r.answer || {}) }) };
     } else row = { ...row, FirstSeen: row.FirstSeen && row.FirstSeen < seen ? row.FirstSeen : seen, LastSeen: row.LastSeen && row.LastSeen > seen ? row.LastSeen : seen };
+    // An offer with no matching device: the newest scan's offer is the answer.
+    if (r.answer && (!row.ScanSeen || seen >= row.ScanSeen)) {
+      const next = { ...row, ...lookupColumns({ ...r.answer, checked: seen }), ScanSeen: seen };
+      if (row.LastChecked) history.push(...historyRows(row, answerChanges(row, next, row.Version), seen));
+      row = next;
+    }
     const older = prev && prev.LastChecked && (prev.InstalledVersion ?? null) === (r.version ?? null) ? columnsLookup(prev) : null;
     for (const cand of [known.get(g), older]) {
       if (!cand?.checked || (row.LastChecked && cand.checked <= row.LastChecked)) continue;
@@ -360,6 +393,13 @@ export async function importResult(store, result) {
       else if (!o && had && seen > (row.OfferCheckedAt || '')) cols = { OfferedVersion: null, OfferedDate: null, OfferedTitle: null };
       const first = !row.OfferCheckedAt;
       row = { ...row, ...(cols || {}), OfferCheckedAt: row.OfferCheckedAt && row.OfferCheckedAt > seen ? row.OfferCheckedAt : seen, ...(cols || first ? { NeedsCheck: true } : {}) };
+      // The Windows Update part of the answer needs no lookup: show it now instead of waiting for the next run (which
+      // still adds the NVD CVE check).
+      if (cols || first) {
+        const next = { ...row, ...lookupColumns({ ...columnsLookup(row), ...driverLookup(row) }) };
+        if (row.LastChecked) history.push(...historyRows(row, answerChanges(row, next, row.Version), seen));
+        row = next;
+      }
     }
     catalogOut.set(ck, row);
   }
@@ -489,7 +529,7 @@ export function driverLookup(e) {
       note: `Windows Update offers ${what}${e.OfferedTitle ? ` ("${e.OfferedTitle}")` : ''}. Install it through Windows Update or the maker's tool.` };
   }
   if (e.OfferCheckedAt) return { lookup: 'current', source: wu, note: `Windows Update offered no newer driver for this device when it was last asked (${String(e.OfferCheckedAt).slice(0, 10)}). The maker may still have a newer one on its own site.` };
-  return { lookup: 'not-checked', note: 'Scanner 1.4.0 or later asks Windows Update for driver updates; scan again with it.' };
+  return { lookup: 'not-checked', note: 'Windows Update has not been asked about this driver yet: scanner 1.4.0 or later asks it. Scan this computer with the current scanner.' };
 }
 
 const MAX_CVES = 30;

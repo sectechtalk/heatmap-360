@@ -147,7 +147,7 @@ test('scripts: only read permissions plus Exchange.ManageAsApp, Global Reader an
 
 test('scripts: the certificate goes to the container on stdin only, never printed or saved, and the summary has no resource names', () => {
   const scan = readFileSync(new URL('../tools/m365posture/Invoke-Monkey365Scan.ps1', import.meta.url), 'utf8');
-  assert.match(scan, /\$settings \| & docker start -ai/);
+  assert.match(scan, /Invoke-Docker @\('start', '-ai', \$container\) -InputText \$settings/);
   assert.doesNotMatch(scan, /docker (create|run)[^\n]*(-e |--env|-v |--volume)/, 'no environment variables or mounts into the container');
   assert.doesNotMatch(scan, /Write-(Output|Host|Verbose|Warning)[^\n]*\$(settings|password|pfx)/i);
   assert.doesNotMatch(scan, /Set-Content|Out-File|WriteAll/, 'nothing secret written to disk');

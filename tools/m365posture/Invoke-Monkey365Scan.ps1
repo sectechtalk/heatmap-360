@@ -59,6 +59,16 @@ $settings = @{
 } | ConvertTo-Json -Compress
 [Array]::Clear($pfx, 0, $pfx.Length); $pfx = $null; $password = $null
 
+# Windows PowerShell 5.1 turns every line a native program writes to stderr into an error record when it is redirected,
+# and with $ErrorActionPreference = 'Stop' the first one ends the script (even inside finally). Run docker with
+# 'Continue' here and judge it by its exit code instead. Arguments go as an array, so nothing is re-quoted.
+function Invoke-Docker([string[]]$DockerArgs, [string]$InputText) {
+  $ErrorActionPreference = 'Continue'
+  if ($PSBoundParameters.ContainsKey('InputText')) { $InputText | & docker @DockerArgs 2>&1 | ForEach-Object { Write-Verbose "$_" } }
+  else { & docker @DockerArgs 2>&1 | ForEach-Object { Write-Verbose "$_" } }
+  return $LASTEXITCODE
+}
+
 $stamp = (Get-Date).ToUniversalTime().ToString('yyyyMMddHHmmss')
 $work = Join-Path $env:TEMP "hm360-monkey365-$stamp"
 New-Item -ItemType Directory -Force -Path $work, $OutputDir | Out-Null
@@ -66,12 +76,10 @@ $OutputDir = (Resolve-Path $OutputDir).Path
 $container = "hm360-monkey365-$stamp"
 try {
   # No bind mount: the files are copied out of the stopped container, like the Maester runner.
-  & docker create -i --name $container $Image | Out-Null
-  if ($LASTEXITCODE -ne 0) { throw "Could not create the Monkey365 container. Build it first: docker build -t $Image tools\m365posture\runner" }
-  $settings | & docker start -ai $container 2>&1 | ForEach-Object { Write-Verbose "$_" }
-  $code = $LASTEXITCODE
+  if ((Invoke-Docker @('create', '-i', '--name', $container, $Image)) -ne 0) { throw "Could not create the Monkey365 container. Build it first: docker build -t $Image tools\m365posture\runner" }
+  $code = Invoke-Docker @('start', '-ai', $container) -InputText $settings
   $settings = $null
-  & docker cp "${container}:/out/." $work 2>&1 | ForEach-Object { Write-Verbose "$_" }
+  Invoke-Docker @('cp', "${container}:/out/.", $work) | Out-Null
   $summaryFile = Join-Path $work 'summary.json'
   if (-not (Test-Path $summaryFile)) { throw "Monkey365 produced no summary (exit code $code). Run with -Verbose to see its output." }
   $summary = Get-Content -Raw $summaryFile | ConvertFrom-Json
@@ -88,6 +96,6 @@ try {
 }
 finally {
   $settings = $null
-  & docker rm -f $container 2>&1 | Out-Null
+  Invoke-Docker @('rm', '-f', $container) | Out-Null
   Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
 }

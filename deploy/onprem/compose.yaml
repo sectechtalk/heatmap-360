@@ -1,0 +1,85 @@
+# HeatMap 360 on your own network: one Docker host (Linux, or Windows with Docker Desktop), reached at
+# https://<HM360_HOSTNAME>. TLS from Let's Encrypt via DNS-01 (default) or your own CA. Users sign in with Microsoft
+# Entra ID. Step-by-step guide: docs/DEPLOY-ONPREM.md. Settings: .env (copy .env.example).
+#
+#   proxy  Caddy: the only container with an open port (HM360_HTTPS_PORT, default 443). Terminates TLS.
+#   web    the HeatMap 360 app. No published port: only the proxy can reach it. Users sign in with Entra ID; the app proves itself to Entra with a certificate.
+#   bot    checks each upload against the official sources every 5 minutes and writes the results.
+#
+# Host folders under HM360_ROOT (created in guide step 8; on Linux owned by uid 1000 = "node" inside the image):
+#   data/exchange      uploads, results, cases, settings (back this up)
+#   data/cache         the bot's download cache (safe to delete)
+#   data/<posture>     optional AD / Entra / M365 posture reports, read only
+#   secrets/signin.pem the app's own Entra credential: certificate + private key
+#   tls/               option B only: your certificate (full chain) and key
+name: heatmap-360
+
+x-hardening: &hardening
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: "5" }
+
+services:
+  web:
+    <<: *hardening
+    build: { context: ../.. }
+    image: heatmap-360:local
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      HM360_BIND: 0.0.0.0
+      HM360_DATA_DIR: /data/exchange
+      HM360_CLIENT_CERT_FILE: /run/hm360/signin.pem
+      HM360_ADPOSTURE_DIR: /data/adposture
+      HM360_ATTACKPATHS_DIR: /data/attackpaths
+      HM360_ENTRAPOSTURE_DIR: /data/entraposture
+      HM360_M365POSTURE_DIR: /data/m365posture
+    volumes:
+      - ${HM360_ROOT}/data/exchange:/data/exchange
+      - ${HM360_ROOT}/secrets/signin.pem:/run/hm360/signin.pem:ro
+      - ${HM360_ROOT}/data/adposture:/data/adposture:ro
+      - ${HM360_ROOT}/data/attackpaths:/data/attackpaths:ro
+      - ${HM360_ROOT}/data/entraposture:/data/entraposture:ro
+      - ${HM360_ROOT}/data/m365posture:/data/m365posture:ro
+    expose: ["3460"]
+
+  bot:
+    <<: *hardening
+    image: heatmap-360:local
+    depends_on: [web]
+    env_file: .env
+    environment:
+      NODE_ENV: production
+    # Same image, different command. A failed run is logged and retried on the next loop; uploads wait in inbox/.
+    command: ["sh", "-c", "while true; do node bot/run.mjs --repo /data/exchange --cache /data/cache || echo 'bot run failed, retrying in 5 minutes'; sleep 300; done"]
+    healthcheck: { disable: true }
+    volumes:
+      - ${HM360_ROOT}/data/exchange:/data/exchange
+      - ${HM360_ROOT}/data/cache:/data/cache
+
+  proxy:
+    <<: *hardening
+    build: { context: ./caddy }
+    image: heatmap-360-caddy:local
+    depends_on: [web]
+    cap_add: [NET_BIND_SERVICE]
+    # dns.env holds the DNS API credential for Let's Encrypt (option A). Only this container reads it.
+    env_file:
+      - .env
+      - path: dns.env
+        required: false
+    ports: ["${HM360_HTTPS_PORT:-443}:443"]
+    volumes:
+      - ./${HM360_CADDYFILE:-Caddyfile}:/etc/caddy/Caddyfile:ro
+      - ${HM360_ROOT}/tls:/etc/caddy/tls:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  caddy-data:
+  caddy-config:

@@ -75,9 +75,15 @@ export async function isActiveMember(accessToken, groupId, fetchImpl = (...a) =>
   return (data.value || []).some(g => String(g.id).toLowerCase() === groupId.toLowerCase());
 }
 
-export function createAuth({ config, miToken, msal = {}, fetchImpl }) {
+// Credential: a managed identity token as the client assertion when hosted in Azure (`miToken`), or on-prem a
+// certificate whose private key stays on the host (`clientCertificate` from server/certcred.mjs). Never a client secret.
+export function createAuth({ config, miToken, clientCertificate, msal = {}, fetchImpl }) {
+  if (!miToken && !clientCertificate) throw new Error('Sign-in needs a managed identity (Azure) or HM360_CLIENT_CERT_FILE (on-prem).');
+  const credential = clientCertificate
+    ? { clientCertificate: { thumbprintSha256: clientCertificate.thumbprintSha256, privateKey: clientCertificate.privateKey, x5c: clientCertificate.x5c } }
+    : { clientAssertion: async () => miToken(FIC_AUDIENCE) };
   const cca = new ConfidentialClientApplication({
-    auth: { clientId: config.clientId, authority: msal.authority || `https://login.microsoftonline.com/${config.tenantId}`, clientAssertion: async () => miToken(FIC_AUDIENCE), ...(msal.auth || {}) },
+    auth: { clientId: config.clientId, authority: msal.authority || `https://login.microsoftonline.com/${config.tenantId}`, ...credential, ...(msal.auth || {}) },
     system: { loggerOptions: { piiLoggingEnabled: false, logLevel: 0, loggerCallback: () => {} }, ...(msal.system || {}) },
   });
   const crypto = new CryptoProvider();
@@ -124,6 +130,11 @@ export function createAuth({ config, miToken, msal = {}, fetchImpl }) {
       const ok = await isActiveMember(await token(session), config.projectAdminGroupId, fetchImpl, 'HM360_PROJECT_ADMIN_GROUP_ID');
       session.projectElevation = { ok, at: now };
       return ok;
+    },
+    // App-only token (client credentials) for Microsoft 365 service health on-prem. Needs the application permission
+    // ServiceHealth.Read.All on the app registration; without it the Service health page says "not connected".
+    async appToken(resource) {
+      return (await cca.acquireTokenByClientCredential({ scopes: [`${resource.replace(/\/$/, '')}/.default`] })).accessToken;
     },
     async signOut(session) {
       const account = session.homeAccountId && await cca.getTokenCache().getAccountByHomeId(session.homeAccountId);

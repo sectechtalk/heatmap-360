@@ -26,6 +26,7 @@ import { createEntraPosture } from './entraposture.mjs';
 import { createM365Posture } from './m365posture.mjs';
 import { SessionStore, parseCookies, cookieHeader, SESSION_COOKIE, SESSION_TTL, PIM_GROUPS_URL, createAuth } from './auth.mjs';
 import { createManagedIdentity } from './identity.mjs';
+import { loadClientCertificate } from './certcred.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ID = /^[0-9]{14}-[0-9a-f]{8}$/;
@@ -35,6 +36,12 @@ const err = (status, message) => Object.assign(new Error(message), { status });
 
 export function newScanId(now = new Date()) {
   return `${now.toISOString().replace(/\D/g, '').slice(0, 14)}-${randomBytes(4).toString('hex')}`;
+}
+
+// Is the Host header this computer's loopback name (any port)? Used to lock down local dev-admin mode.
+export function isLoopbackHost(host) {
+  const m = String(host || '').toLowerCase().match(/^(localhost|127\.0\.0\.1|\[::1\])(:[0-9]{1,5})?$/);
+  return Boolean(m);
 }
 
 // Summary row for the results list (no inventory detail, no token hash).
@@ -51,9 +58,12 @@ export function summarize(r) {
 export function createApp({ config = loadConfig(process.env, root), store, auth, sessions = new SessionStore(), now = () => Date.now(), clientScript, serviceHealth, news, bluesky, attention, exposure, cves, adposture, attackpaths, entraposture, m365posture } = {}) {
   store ??= config.data.kind === 'github' ? createGitHubStore(config.data) : createLocalStore(config.data.dir);
   // One managed identity (id-heatmap360) for sign-in and for Microsoft 365 service health. Only present when hosted.
+  // On-prem (no managed identity): a certificate from HM360_CLIENT_CERT_FILE signs in to Entra instead.
   const miToken = config.entra && process.env.IDENTITY_ENDPOINT ? createManagedIdentity({ clientId: config.entra.miClientId }) : null;
-  if (auth === undefined && config.entra) auth = createAuth({ config: config.entra, miToken: miToken || createManagedIdentity({ clientId: config.entra.miClientId }) });
-  serviceHealth ??= createServiceHealth({ graphToken: miToken });
+  const clientCertificate = config.entra?.clientCertFile && !miToken ? loadClientCertificate({ certFile: config.entra.clientCertFile, keyFile: config.entra.clientKeyFile }) : null;
+  if (auth === undefined && config.entra) auth = createAuth({ config: config.entra, clientCertificate, miToken: clientCertificate ? null : miToken || createManagedIdentity({ clientId: config.entra.miClientId }) });
+  const graphToken = miToken || (clientCertificate && auth?.appToken ? resource => auth.appToken(resource) : null);
+  serviceHealth ??= createServiceHealth({ graphToken });
   news ??= createNews();
   bluesky ??= createBluesky();
   cves ??= createCves();
@@ -85,9 +95,17 @@ export function createApp({ config = loadConfig(process.env, root), store, auth,
   app.set('trust proxy', 1); // Container Apps ingress
   app.use((req, res, next) => {
     res.set({ 'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://login.microsoftonline.com",
-      'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-store' });
+      'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-store',
+      'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Resource-Policy': 'same-origin',
+      'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()' });
     next();
   });
+
+  // Local dev-admin mode has no sign-in, so it answers only requests addressed to this computer by name. That stops a web
+  // page from using DNS rebinding (a hostile name that resolves to 127.0.0.1) to read or change data through the browser.
+  if (config.devAdmin) {
+    app.use((req, res, next) => (isLoopbackHost(req.headers.host) ? next() : res.status(421).json({ error: 'Local dev mode answers only http://localhost or http://127.0.0.1.' })));
+  }
 
   // ---------- sessions ----------
   app.use((req, res, next) => {

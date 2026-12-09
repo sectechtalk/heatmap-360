@@ -17,14 +17,14 @@ import { compareVersions } from './apps.mjs';
 
 // Kinds that are things with a version, kept in the catalog. Measurements (events, network health, volumes, settings)
 // and installed Windows updates stay as per-machine rows: they describe one computer, so they are not duplicates.
-export const CATALOG_KINDS = new Set(['os', 'app', 'winget-package', 'bios', 'driver', 'network-adapter', 'disk', 'baseboard', 'cpu', 'security']);
+export const CATALOG_KINDS = new Set(['os', 'app', 'winget-package', 'bios', 'driver', 'driver-offer', 'network-adapter', 'disk', 'baseboard', 'cpu', 'security']);
 // Only security items that are software or firmware with a version (not BitLocker or firewall settings).
 const SECURITY_ITEMS = new Set(['defender', 'tpm']);
 export const isCatalogItem = r => CATALOG_KINDS.has(r.kind) && (r.kind !== 'security' || SECURITY_ITEMS.has(r.item_key));
 
 // Which parts of an item's detail describe the item version itself (stored once in the catalog) and which describe one
 // computer (uptime, disk health, link speed: kept on that machine's pointer row).
-const CATALOG_DETAIL = { os: ['displayVersion', 'edition', 'architecture', 'build', 'ubr'], bios: ['system', 'baseboard'], 'winget-package': ['source'], driver: ['class', 'manufacturer'] };
+const CATALOG_DETAIL = { os: ['displayVersion', 'edition', 'architecture', 'build', 'ubr'], bios: ['system', 'baseboard'], 'winget-package': ['source'], driver: ['class', 'manufacturer'], 'driver-offer': ['class'] };
 export function splitDetail(kind, detail) {
   const d = detail ? JSON.parse(detail) : null;
   if (!d) return { catalog: null, machine: null };

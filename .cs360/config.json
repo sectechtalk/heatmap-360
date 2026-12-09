@@ -1,0 +1,5 @@
+{
+  "comment": "CodeScanner 360 settings (see CodeScanner 360 docs/CONFIG.md). ZAP scans the production build with no sign-in, GitHub or Azure settings: only what an anonymous visitor reaches.",
+  "image": { "dockerfile": "Dockerfile", "context": "." },
+  "app": { "port": 3460, "path": "/", "env": { "NODE_ENV": "production" }, "readySeconds": 120 }
+}

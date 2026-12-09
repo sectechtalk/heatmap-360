@@ -5,7 +5,7 @@ sign-in (no client secret), image on GitHub Container Registry. Target cost $0.
 
 ## 1. GitHub
 
-1. Repos: `hm-360` (private, code), `heatmap-360` (public, export only), `hm-360-data` (private, uploads and results).
+1. Repos: `hm360` (private, code), `heatmap-360` (public, export only), `hm-360-data` (private, uploads and results).
 2. Fine-grained token for HeatMap: **Repository access: only `hm-360-data`**; permissions **Contents: Read and write**
    (Metadata read is added automatically). Nothing else, in particular no Workflows. Store it only as the Container
    Apps secret `hm360-github-token`.
@@ -13,7 +13,7 @@ sign-in (no client secret), image on GitHub Container Registry. Target cost $0.
 
 ## 2. The bot on the admin desktop
 
-1. `git clone https://github.com/<your-account>/heatmap-360 C:\src\heatmap-360`, then `npm ci` there (Node 22+).
+1. `git clone https://github.com/<your-account>/heatmap-360 C:\src\heatmap-360`, then `npm ci --ignore-scripts` there (Node 22+).
 2. `hm-360-data` → Settings → Actions → Runners → New self-hosted runner (Windows). Follow GitHub's steps, add the
    label `hm360`, and install it as a service.
 3. Set the machine environment variable `HM360_BOT_DIR=C:\src\heatmap-360` and restart the runner service.

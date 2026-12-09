@@ -22,6 +22,11 @@
       </div>
       <div id="app-switcher" class="app-switcher" data-app="hm-360"></div>
       <div class="nav-group"><button type="button" class="nav-label" aria-expanded="true" data-section="new-hire"><span>New hire</span><span class="nav-chevron" aria-hidden="true"></span></button>
+        <a class="nav-item" href="#start" data-route="start"><span data-nav-icon="graduation-cap"></span>Start here</a>
+        <a class="nav-item" href="#project-setup" data-route="project-setup"><span data-nav-icon="rocket"></span>Project setup</a>
+        <a class="nav-item" href="#feedback" data-route="feedback"><span data-nav-icon="ticket"></span>Feature requests</a>
+      </div>
+      <div class="nav-group"><button type="button" class="nav-label" aria-expanded="true" data-section="orientation"><span>Orientation</span><span class="nav-chevron" aria-hidden="true"></span></button>
         <a class="nav-item" href="#overview" data-route="overview"><span data-nav-icon="compass"></span>Overview</a>
         <a class="nav-item" href="#guide" data-route="guide"><span data-nav-icon="book-open"></span>How To Guide</a>
         <a class="nav-item" href="#scanner" data-route="scanner"><span data-nav-icon="download"></span>Get the scanner</a>
@@ -56,8 +61,9 @@
       <div class="rail-tools"><button id="theme-toggle" class="btn" type="button" aria-pressed="false"><span class="theme-label">Dark mode</span></button></div>
       <div class="rail-foot" id="account"></div>
     </nav>
-    <main class="main"><button id="nav-toggle" class="btn nav-toggle" type="button" aria-controls="rail" aria-expanded="false">Menu</button><div class="page" id="view"><p class="muted">Loading...</p></div></main>
+    <main class="main"><button id="nav-toggle" class="btn nav-toggle" type="button" aria-controls="rail" aria-expanded="false">Menu</button><div class="topbar" id="topbar" aria-label="Favorites and menu"></div><div class="page" id="view"><p class="muted">Loading...</p></div></main>
   </div>
+  <script src="newhire.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

@@ -57,7 +57,7 @@ if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProces
     & $ps64 @relaunch
     exit $LASTEXITCODE
 }
-$ClientVersion = '1.4.0'
+$ClientVersion = '1.4.1'
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 $null = New-Item -ItemType Directory -Path $OutputFolder -Force
 
@@ -154,7 +154,8 @@ function Get-Inventory {
     $hw.volumes = @(Part 'volumes' {
         Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' | ForEach-Object { [ordered]@{ drive = $_.DeviceID; sizeGB = [math]::Round($_.Size / 1GB, 1); freeGB = [math]::Round($_.FreeSpace / 1GB, 1) } }
     })
-    $classes = 'NET', 'DISPLAY', 'HDC', 'SCSIADAPTER', 'MEDIA', 'BLUETOOTH', 'SYSTEM', 'USB', 'CAMERA', 'BIOMETRIC', 'FIRMWARE'
+    # SOFTWARECOMPONENT, EXTENSION and AUDIOPROCESSINGOBJECT (since 1.4.1): Windows Update offers drivers for these too.
+    $classes = 'NET', 'DISPLAY', 'HDC', 'SCSIADAPTER', 'MEDIA', 'BLUETOOTH', 'SYSTEM', 'USB', 'CAMERA', 'BIOMETRIC', 'FIRMWARE', 'SOFTWARECOMPONENT', 'EXTENSION', 'AUDIOPROCESSINGOBJECT'
     $hw.devices = @(Part 'devices' {
         Get-CimInstance Win32_PnPSignedDriver | Where-Object { $_.DeviceClass -in $classes -and $_.DeviceName -and $_.DriverVersion } |
             Sort-Object DeviceClass, DeviceName -Unique | ForEach-Object {

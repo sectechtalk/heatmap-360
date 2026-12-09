@@ -142,7 +142,7 @@ test('scripts: the app gets the read-only Graph permissions Maester documents, a
 
 test('scripts: the token goes to the container on stdin only, never printed, and Maester runs without telemetry', () => {
   const scan = readFileSync(new URL('../tools/entraposture/Invoke-MaesterScan.ps1', import.meta.url), 'utf8');
-  assert.match(scan, /\$token \| & docker start -ai/);
+  assert.match(scan, /Invoke-Docker @\('start', '-ai', \$container\) -InputText \$token/);
   assert.doesNotMatch(scan, /docker (create|run)[^\n]*(-e |--env)/, 'no environment variables into the container');
   assert.doesNotMatch(scan, /Write-(Output|Host|Verbose)[^\n]*\$token/i);
   assert.doesNotMatch(scan, /client_secret/);
@@ -154,4 +154,14 @@ test('scripts: the token goes to the container on stdin only, never printed, and
   const docker = readFileSync(new URL('../tools/entraposture/runner/Dockerfile', import.meta.url), 'utf8');
   assert.match(docker, /Install-Module Maester -RequiredVersion 2\.3\.0/);
   assert.match(docker, /^USER maester$/m);
+});
+
+test('scripts: docker runs with errors not stopping the script, so Windows PowerShell 5.1 survives stderr lines (Maester and Monkey365)', () => {
+  for (const f of ['../tools/entraposture/Invoke-MaesterScan.ps1', '../tools/m365posture/Invoke-Monkey365Scan.ps1']) {
+    const scan = readFileSync(new URL(f, import.meta.url), 'utf8');
+    const fn = scan.slice(scan.indexOf('function Invoke-Docker'), scan.indexOf('return $LASTEXITCODE'));
+    assert.match(fn, /\$ErrorActionPreference = 'Continue'/, f);
+    const rest = scan.replace(fn, '');
+    assert.doesNotMatch(rest, /& docker/, `${f}: every docker call goes through Invoke-Docker`);
+  }
 });

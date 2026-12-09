@@ -3,6 +3,12 @@
 :root { --accent: #0b6e69; --accent-strong: #0b6e69; --accent-soft: #dcefed; --accent-ink: #ffffff; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --accent: #3fb8ae; --accent-strong: #3fb8ae; --accent-soft: #163a38; --accent-ink: #062321; } }
 :root[data-theme="dark"] { --accent: #3fb8ae; --accent-strong: #3fb8ae; --accent-soft: #163a38; --accent-ink: #062321; }
+/* HeatMap 360 palette: page, panel, line, text and table-stripe colours tinted toward the teal accent, so no two 360 apps
+   share a background. Generated in OKLCH from the accent hue. Text and status colours keep 4.5:1 (WCAG AA) on --bg, --surface,
+   --surface-2 and both table stripes, and the accent keeps 4.5:1 on --bg and the panels, in light and dark. Table in the PR (2026-12-05). */
+:root{--bg:#e6f7f5;--surface:#f9fefd;--surface-2:#e0f3f1;--line:#c7dfdc;--fg:#0b2321;--muted:#486663;--code-bg:#e2f3f1;--row-odd:#dff1ef;--row-even:#d6ece9}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#061716;--surface:#0d201f;--surface-2:#112826;--line:#1d3936;--fg:#dbeae8;--muted:#94b4b0;--code-bg:#091b19;--row-odd:#0f2624;--row-even:#142e2b}}
+:root[data-theme="dark"]{--bg:#061716;--surface:#0d201f;--surface-2:#112826;--line:#1d3936;--fg:#dbeae8;--muted:#94b4b0;--code-bg:#091b19;--row-odd:#0f2624;--row-even:#142e2b}
 :root { --radius: 8px; }
 
 * { box-sizing: border-box; }
@@ -303,3 +309,18 @@ details.fold > summary .attn-head { display: flex; flex-wrap: wrap; align-items:
 .case-phases li.done { opacity: .7; }
 /* Keyed sections whose heading is a title plus a muted line (Are we affected?, Incident cases): the line sits below. */
 details.fold.panel > summary > .muted { display: block; margin-top: 2px; }
+
+/* Favorites bar and hideable rail (2026-11-29) */
+.topbar { max-width: 1120px; margin: 0 auto 18px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+.topbar.wide { max-width: 1440px; }
+.fav-star.is-fav { color: var(--accent); border-color: var(--accent); }
+.fav-list { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; padding-left: 10px; border-left: 1px solid var(--line); }
+.fav-title { font-size: var(--text-xs); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin-right: 2px; }
+.fav-link { padding: 3px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--fg); text-decoration: none; font-size: var(--text-sm); font-weight: 500; }
+.fav-link:hover { background: var(--surface-2); }
+.fav-link[aria-current="page"] { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
+@media (min-width: 681px) {
+  body.rail-hidden .shell { grid-template-columns: minmax(0, 1fr); }
+  body.rail-hidden .rail { display: none; }
+}
+@media (max-width: 680px) { .rail-btn { display: none; } .fav-list { padding-left: 0; border-left: 0; } .topbar { margin-top: 8px; } }

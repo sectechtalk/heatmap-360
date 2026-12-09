@@ -1,0 +1,19 @@
+# TLS front door for HeatMap 360 with a certificate you provide, for example from your own AD CS
+# (docs/DEPLOY-ONPREM.md step 4, option B). Put the full chain in <HM360_ROOT>/tls/heatmap-360.crt and the key in
+# heatmap-360.key, and set HM360_CADDYFILE=Caddyfile.files in .env. Caddy never asks a public CA for anything.
+{
+	admin off
+	auto_https disable_certs
+	auto_https disable_redirects
+}
+
+{$HM360_HOSTNAME} {
+	tls /etc/caddy/tls/heatmap-360.crt /etc/caddy/tls/heatmap-360.key {
+		protocols tls1.2 tls1.3
+	}
+	header Strict-Transport-Security "max-age=31536000"
+	request_body {
+		max_size 2MB
+	}
+	reverse_proxy web:3460
+}
