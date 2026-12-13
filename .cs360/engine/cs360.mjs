@@ -44,8 +44,10 @@ function readOut(outDir, file) {
 
 // A failed tool's own last lines go to the job log (private) to help fix it; the report keeps only the exit code.
 function failed(tool, r, extra = '') {
-  const tail = String(r.stderr || r.stdout || '').trim().split('\n').slice(-15).join('\n');
-  if (tail) log(`${tool} said:\n${tail}`);
+  const tail = (t) => String(t || '').trim().split('\n').slice(-25).join('\n');
+  // Some tools (ZAP) report errors on stdout and only noise on stderr, so show both.
+  if (r.stdout?.trim()) log(`${tool} output:\n${tail(r.stdout)}`);
+  if (r.stderr?.trim()) log(`${tool} errors:\n${tail(r.stderr)}`);
   return { status: 'failed', note: r.timedOut ? 'timed out' : `exit ${r.exitCode}${extra}` };
 }
 
@@ -119,10 +121,19 @@ const tools = {
       const env = Object.entries(ctx.cfg.app.env).flatMap(([k, v]) => ['-e', `${k}=${v}`]);
       mustDocker(['run', '-d', '--name', app, '--network', net, '--network-alias', 'app', '--security-opt', 'no-new-privileges', '--memory', '2g', '--cpus', '2', '--pids-limit', '512', ...env, built.tag], 'starting the app');
       const url = `http://app:${ctx.cfg.app.port}${ctx.cfg.app.path}`;
-      const wait = `import time,urllib.request,sys\nend=time.time()+${ctx.cfg.app.readySeconds}\nwhile time.time()<end:\n  try:\n    urllib.request.urlopen('${url}',timeout=5); sys.exit(0)\n  except urllib.error.HTTPError: sys.exit(0)\n  except Exception: time.sleep(2)\nsys.exit(7)`;
-      const script = `python3 -c "$CS360_WAIT" || { echo 'app did not answer' >&2; exit 7; }; zap-baseline.py -t '${url}' -J zap.json -I -s; rc=$?; cp /zap/wrk/zap.json /cs360/out/zap.json 2>/dev/null; exit $rc`;
+      // Any HTTP answer means the app is up. Redirects are not followed: a sign-in redirect points outside the scan's
+      // network (e.g. to Entra), which would otherwise look like "no answer" until the timeout.
+      const wait = `import time,urllib.request,urllib.error,sys\nclass N(urllib.request.HTTPRedirectHandler):\n  def redirect_request(self,*a,**k): return None\nop=urllib.request.build_opener(N)\nend=time.time()+${ctx.cfg.app.readySeconds}\nwhile time.time()<end:\n  try:\n    op.open('${url}',timeout=5); sys.exit(0)\n  except urllib.error.HTTPError: sys.exit(0)\n  except Exception: time.sleep(2)\nsys.exit(7)`;
+      // --autooff: the Automation Framework's spider job fails outright when the host's / redirects off the scan
+      // network (a sign-in redirect); the classic spider just leaves an out-of-scope redirect alone.
+      const script = `python3 -c "$CS360_WAIT" || { echo 'app did not answer' >&2; exit 7; }; zap-baseline.py -t '${url}' -J zap.json -I -s --autooff; rc=$?; cp /zap/wrk/zap.json /cs360/out/zap.json 2>/dev/null; exit $rc`;
       const r = runTool({ ...ctx.base('zap'), network: net, entrypoint: 'bash', args: ['-c', script], env: { CS360_WAIT: wait }, tmpfs: ['/zap/wrk:rw,mode=1777,size=256m'], timeoutSec: 1200 });
-      if (r.exitCode === 7) return { status: 'failed', note: `the app did not answer on port ${ctx.cfg.app.port} within ${ctx.cfg.app.readySeconds} s` };
+      if (r.exitCode === 7) {
+        // Show why: the app's last log lines (it runs with the dummy settings from .cs360/config.json only).
+        const logs = docker(['logs', '--tail', '30', app]);
+        process.stderr.write(`[cs360] zap: last app log lines:\n${logs.stdout}${logs.stderr}`);
+        return { status: 'failed', note: `the app did not answer on port ${ctx.cfg.app.port} within ${ctx.cfg.app.readySeconds} s` };
+      }
       const text = readOut(ctx.dir('zap'), 'zap.json');
       // zap-baseline: 0 pass, 1 FAIL rules hit, 2 WARN rules hit, 3 error. -I keeps WARN at 0.
       if (text == null || r.exitCode === 3 || r.exitCode < 0) return failed('zap', r);

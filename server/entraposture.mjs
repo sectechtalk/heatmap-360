@@ -2,7 +2,9 @@
 //
 // tools/entraposture/Invoke-MaesterScan.ps1 runs Maester (read-only Graph permissions) in a container as a scheduled
 // task on the computer that hosts HeatMap 360 and saves two files per run in the Entra posture folder:
-//   maester-<yyyyMMddHHmmss>.json   summary { schema: hm360.entraposture/1, tool, tenantName, generatedAt, counts, tests }
+//   maester-<yyyyMMddHHmmss>.json   summary { schema: hm360.entraposture/1, tool, tenantName, generatedAt, counts, tests,
+//                                   services }  services (optional): which Microsoft 365 services the run could sign in to
+
 //   maester-<yyyyMMddHHmmss>.html   Maester's own report (offered as a download, never rendered in the page)
 // The reports name real users, groups and policies, so the folder is local only: it is never written to the GitHub
 // data store and never exported. The server only reads it, checks every summary, and ignores anything else.
@@ -17,6 +19,14 @@ export const SEVERITIES = ['Critical', 'High', 'Medium', 'Low', 'Info'];
 const COUNT_KEYS = ['total', 'passed', 'failed', 'skipped', 'notRun', 'error', 'investigate'];
 // Results that need a look, in the order the page lists them.
 export const OPEN = new Set(['Failed', 'Error', 'Investigate']);
+// Services besides Microsoft Graph that a run can sign in to. Older summaries have none: the page then says nothing.
+export const SERVICES = ['exchangeOnline', 'securityCompliance'];
+
+// CISA SCuBA baseline checks are Maester tests named CISA.MS.<PRODUCT>.<n>.<n>. Returns the product key, or null.
+export function cisaProduct(id) {
+  const m = /^CISA\.MS\.([A-Z]+)\./.exec(id);
+  return m ? m[1] : null;
+}
 
 const str = (v, max) => (typeof v === 'string' && v.length <= max ? v : null);
 const count = v => (Number.isInteger(v) && v >= 0 && v <= 100000 ? v : null);
@@ -51,9 +61,14 @@ export function checkSummary(raw, id) {
     });
   }
   const tenant = tenantId && GUID.test(tenantId) ? tenantId.toLowerCase() : null;
+  let services = null;
+  if (raw.services && typeof raw.services === 'object' && !Array.isArray(raw.services)) {
+    services = {};
+    for (const k of SERVICES) services[k] = raw.services[k] === true;
+  }
   return {
     id, tenant: tenant || tenantName.toLowerCase() || 'tenant', tenantName: tenantName || 'Tenant',
-    generatedAt: new Date(generatedAt).toISOString(), engineVersion: str(raw.engineVersion, 40), counts, passRate: passRate(counts), tests,
+    generatedAt: new Date(generatedAt).toISOString(), engineVersion: str(raw.engineVersion, 40), counts, passRate: passRate(counts), tests, services,
   };
 }
 

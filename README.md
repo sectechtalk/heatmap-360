@@ -28,6 +28,8 @@ anywhere. Fixing things belongs to Remediation 360.
   installs). Since scanner 1.4.1 the device list also covers software component, extension and audio processing
   drivers, because Windows Update offers updates for those too.
 * **Health:** Defender, BitLocker, Secure Boot, TPM, firewall, free space, restart pending.
+  Also whether Windows can use ML-DSA (post-quantum) certificates: Windows 11 24H2/25H2 with KB5067036 or Windows
+  Server 2025 with KB5087539, read from the build already reported. The Scans list counts the PCs that can.
 * **Event log:** blue screens, hardware (WHEA) errors, disk errors, unexpected restarts, failed updates and crashes in
   the last 7 days, from counts per event ID (message text is never collected).
 * **Network adapters:** link speed and duplex, old drivers, power and Energy Efficient Ethernet settings, Wi-Fi
@@ -78,7 +80,9 @@ Every lookup can fail on its own. That section then says "Not checked" with the 
 * **Vulnerability scans** (under Scans): a placeholder, not built yet.
 * **AD posture** (under Scans, local copy only): Active Directory risk scores from 0 to 100 (lower is better) in four
   areas (stale objects, privileged accounts, trusts, anomalies) from a weekly PingCastle health check, over time:
-  what was found, what is new and what was fixed.
+  what was found, what is new and what was fixed. A second weekly task (`tools/adposture/Invoke-AdToolsScan.ps1`)
+  adds logon scripts (ScriptSentry), risky delegations (ADeleg with ADeleginator's rules) and Group Policy problems
+  (GPOZaurr, Get- commands only) under the scores. Read-only; a credential found in a script or GPO keeps only its path.
 * **Attack paths** (under Scans, local copy only): who can reach Domain Admins and other risky Active Directory
   settings, from a weekly BloodHound Community Edition collection run in containers. The page also shows the ratings
   of the newest **AD Miner** report (about 60 checks, each rated immediate, potential or minor risk, or handled), built
@@ -91,9 +95,16 @@ Every lookup can fail on its own. That section then says "Not checked" with the 
   Foundations checks of Exchange Online, Teams, Purview and Azure from a weekly Monkey365 run in a container, beside
   Maester's Entra ID checks. Monkey365 signs in with an app that has Global Reader and Azure Reader only.
 * **Chaos Monkey** (under Scans): one button per hardening test (NTLM, SMB, LDAP and coercion, name resolution,
-  Kerberos and RC4, pass-the-hash, AD CS, printers, Windows LAPS, Entra sync, AD hygiene, enforcement changes). Each
+  Kerberos and RC4, pass-the-hash, AD CS, printers, Windows LAPS, Entra sync, AD hygiene, enforcement changes, post-quantum Q1-Q7). Each
   button creates that test as a Remediation 360 change, which Intune runs on the machines picked there. Every test
   only reads and asks, never changes a machine, and reports PASS, FAIL or COULD NOT TEST.
+* **PQC readiness** (under Scans): post-quantum readiness of every scanned computer, from the newest scan of each
+  (`bot/pqc.mjs`, `server/pqc.mjs`). Four checks, scored 0-100 per computer and averaged for the fleet: Windows with
+  ML-KEM and ML-DSA (Windows 11 24H2/25H2 at KB5067036, build .7019, or later; 40 points), TLS 1.0 and 1.1 off for
+  client and server (30), TLS 1.3 on (15) and an ML-KEM TLS key exchange group on (15; needs build .8514 and the ECC
+  Curve Order policy). Scanner 1.5.0 reads the SCHANNEL protocol values and `Get-TlsEccCurve`; older scans are scored
+  on the Windows build only. Shows the federal deadlines (key establishment 2030-12-31, signatures 2031-12-31). Domain
+  controllers and certificate logons belong to AD 360; certificates and CAs to Certificates 360.
 * **High impact:** one short list of what deserves attention now, each item with the reason it made the cut and links
   to its sources. Exploits: vulnerabilities CISA added to its Known Exploited Vulnerabilities catalog in the last 7 days,
   and headlines from the Exploits and Patches feeds whose title says zero-day, actively exploited, under attack,

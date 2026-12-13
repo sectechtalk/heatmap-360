@@ -1,4 +1,5 @@
 // Health checks and known-exploited (CISA KEV) candidates for one scanned machine. Pure functions, no I/O.
+import { mlDsaReady } from './pqc.mjs';
 const DAY = 86_400_000;
 const norm = s => String(s ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 const tokens = s => new Set(norm(s).split(' ').filter(Boolean));
@@ -29,6 +30,7 @@ export function healthChecks(inv, now = Date.now(), cfg = {}) {
     if (typeof h.defender.signatureAgeDays === 'number')
       out.push(check('sig', 'Defender signatures', h.defender.signatureAgeDays > 7 ? 'bad' : h.defender.signatureAgeDays > 3 ? 'warn' : 'ok', `${h.defender.signatureAgeDays} days old`));
   } else out.push(check('av', 'Defender real-time protection', 'unknown', 'Not reported (another antivirus may be in use)'));
+  if (inv.os) { const m = mlDsaReady(inv.os, inv.updates); out.push(check('mldsa', 'Can use ML-DSA certificates (post-quantum)', m.status, m.detail)); }
   const bl = h.bitlocker?.protection;
   out.push(check('bitlocker', 'BitLocker on the system drive', bl === 'On' ? 'ok' : bl === 'Off' ? 'bad' : 'unknown', bl ?? 'Not reported (run the scanner as administrator)'));
   out.push(check('secureboot', 'Secure Boot', h.secureBoot === true ? 'ok' : h.secureBoot === false ? 'warn' : 'unknown', h.secureBoot == null ? 'Not reported (run the scanner as administrator)' : h.secureBoot ? 'On' : 'Off'));

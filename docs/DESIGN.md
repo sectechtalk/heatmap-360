@@ -179,6 +179,11 @@ for vulnerabilities, updates and known problems, with a history.
   in the scan becomes its own `driver-offer` row (installed version unknown), so no offer is lost. Scanner 1.4.1 also
   lists software components, driver extensions and audio effects, which Windows Update offers drivers for. Names
   Windows Update reports double-encoded ("IntelÂ®") are read back as UTF-8 before matching.
+- **Driver makers' own releases** (`bot/drivers.mjs`): NVIDIA GeForce/RTX/Quadro cards through NVIDIA's driver lookup
+  (the service nvidia.com's driver search uses), Intel processor graphics and Arc through the Intel Download Center
+  page for that family, and Realtek PCIe network controllers through Realtek's download list. A newer maker driver makes
+  the version Outdated even when Windows Update offers nothing. Realtek audio, Wi-Fi, Bluetooth and card reader drivers
+  are published only by the PC maker. Fixed hosts only; each page is read once per run.
 - **Dell BIOS**: Dell's catalog index and per-model catalogs (`.cab`, unpacked by `bot/cab.mjs`), keyed by the 4-hex
   system ID the scanner sends for Dell computers only.
 

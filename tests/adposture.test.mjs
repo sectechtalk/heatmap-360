@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { createAdPosture, checkSummary } from '../server/adposture.mjs';
+import { createAdPosture, checkSummary, checkToolSummary } from '../server/adposture.mjs';
 import { createApp } from '../server/index.mjs';
 import { loadConfig } from '../server/config.mjs';
 import { createLocalStore } from '../server/datastore.mjs';
@@ -64,7 +64,7 @@ test('list: oldest first, rules only for the newest two scans per domain, unread
 });
 
 test('list and report: no folder, or no folder configured, is not an error', async () => {
-  assert.deepEqual(await createAdPosture({}).list(), { configured: false, folderFound: false, scans: [], skipped: 0 });
+  assert.deepEqual(await createAdPosture({}).list(), { configured: false, folderFound: false, scans: [], skipped: 0, tools: [] });
   const missing = await createAdPosture({ dir: path.join(os.tmpdir(), 'hm360-ad-missing-x') }).list();
   assert.equal(missing.folderFound, false);
   assert.equal(await createAdPosture({}).report('20261108030000'), null);
@@ -137,4 +137,47 @@ test('the scan script is read-only toward the domain and never prints the passwo
   assert.doesNotMatch(params, /\$PSScriptRoot|Join-Path/, 'Windows PowerShell 5.1 leaves $PSScriptRoot empty in param() under -File');
   assert.match(ps, /schema\s+= 'hm360\.adposture\/1'/);
   for (const k of ['GlobalScore', 'StaleObjectsScore', 'PrivilegiedGroupScore', 'TrustScore', 'AnomalyScore', 'RiskRules.HealthcheckRiskRule']) assert.ok(ps.includes(k), k);
+});
+
+// ---- The other AD tools: ScriptSentry, ADeleg with ADeleginator's rules, GPOZaurr (tools/adposture/Invoke-AdToolsScan.ps1) ----
+const tool = (over = {}) => ({ schema: 'hm360.adtools/1', tool: 'ScriptSentry', domain: 'Contoso.Example', generatedAt: '2026-11-22T04:00:00Z', ran: true, reason: '', version: '0.10-2026',
+  findings: [{ check: 'LSM-Admins-1', title: 'Admins with logonscripts', severity: 'medium', object: 'CN=Admin', detail: 'CN=Admin - logon.bat' },
+    { check: 'LSM-Creds', title: 'Plaintext credentials within a logon script', severity: 'critical', object: '\\\\contoso.example\\NETLOGON\\map.bat', detail: 'path only' }], ...over });
+
+test('checkToolSummary keeps a valid tool summary, sorts by severity, refuses anything else', () => {
+  const t = checkToolSummary(tool(), 'scriptsentry-20261122040000');
+  assert.equal(t.domain, 'contoso.example');
+  assert.equal(t.area, 'Logon scripts');
+  assert.deepEqual(t.findings.map(f => f.severity), ['critical', 'medium']);
+  for (const bad of [{ schema: 'x' }, { tool: 'Mimikatz' }, { domain: 'a b' }, { generatedAt: 'soon' }, { findings: 'x' },
+    { findings: [{ check: 'X', severity: 'urgent' }] }, { findings: [{ check: '<script>', severity: 'low' }] }, { findings: Array(2001).fill({ check: 'X', severity: 'low' }) }])
+    assert.equal(checkToolSummary(tool(bad), 'x'), null, JSON.stringify(bad).slice(0, 60));
+  const notRun = checkToolSummary(tool({ ran: false, reason: 'Not installed', findings: [] }), 'x');
+  assert.equal(notRun.ran, false);
+  assert.equal(notRun.reason, 'Not installed');
+});
+
+test('list: newest run per tool and domain, findings new since the run before', async () => {
+  const dir = await folder({
+    'adtools-scriptsentry-20261115040000.json': tool({ generatedAt: '2026-11-15T04:00:00Z', findings: [tool().findings[0]] }),
+    'adtools-scriptsentry-20261122040000.json': tool(),
+    'adtools-gpozaurr-20261122040000.json': tool({ tool: 'GPOZaurr', ran: false, reason: 'Not run: this computer is not joined to a domain.', findings: [] }),
+    'adtools-other-20261122040000.json': tool(), 'adtools-adeleginator-20261122040000.json': '{bad json',
+  });
+  const out = await createAdPosture({ dir }).list();
+  assert.deepEqual(out.tools.map(t => t.tool), ['GPOZaurr', 'ScriptSentry']);
+  const ss = out.tools.find(t => t.tool === 'ScriptSentry');
+  assert.equal(ss.previous.count, 1);
+  assert.deepEqual(ss.findings.map(f => [f.check, f.isNew]), [['LSM-Creds', true], ['LSM-Admins-1', false]]);
+  assert.equal(out.skipped, 1, 'the unreadable ADeleginator file is skipped; unknown tool names are ignored');
+});
+
+test('the AD tools script only reads and never stores a secret', () => {
+  const ps = readFileSync(new URL('../tools/adposture/Invoke-AdToolsScan.ps1', import.meta.url), 'utf8');
+  assert.doesNotMatch(ps, /Set-GPO|Remove-GPO|New-GPO|Remove-GPOZaurr|Repair-GPOZaurr|Set-GPOZaurr|Invoke-GPOZaurrPermission|Add-GPOZaurr|Set-ADObject|Set-Acl|Restart-|Install-Module|Invoke-Command|Enter-PSSession/);
+  assert.match(ps, /Get-GPOZaurr -Forest/);
+  assert.match(ps, /the matching line is not stored/);
+  assert.match(ps, /the password is not stored/);
+  assert.doesNotMatch(ps, /\$g\.Password\b/, 'never reads the decrypted GPP password');
+  assert.match(ps, /schema = 'hm360\.adtools\/1'/);
 });

@@ -91,6 +91,16 @@ export function renderReportHtml(result, { now = new Date() } = {}) {
     }
   }
 
+  const pq = result.pqc;
+  if (pq) {
+    h2('Post-quantum readiness');
+    if (pq.status !== 'checked') p(pq.reason || pq.error || 'Not checked', 'muted');
+    else {
+      badge(pq.grade, pq.reason);
+      table(['Check', 'Result', 'Detail', 'How to fix'], (pq.checks || []).map(c => [c.label, c.status === 'info' ? 'Not available yet' : WORD[c.status] || c.status, c.detail, c.fix || '']));
+    }
+  }
+
   const net = result.network;
   if (net) {
     h2('Network adapters');

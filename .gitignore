@@ -2,6 +2,8 @@ node_modules/
 data/
 .env
 .env.*
+# Templates with placeholders only: keep them (the public export commits with this file, so they would be dropped).
+!.env.example
 *.log
 # Never commit keys or credentials
 *.pfx

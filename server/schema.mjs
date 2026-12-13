@@ -67,6 +67,14 @@ export const INVENTORY_SCHEMA = {
       speed: obj({ downloadMbps: num(0, 1e6), uploadMbps: num(0, 1e6), bytesDown: num(0, 1e10), bytesUp: num(0, 1e10), server: str(60) }),
       speedSkipped: bool,
     }),
+    // Since scanner 1.5.0. Post-quantum readiness: SCHANNEL protocol values as set in the registry (null = not set, so the
+    // Windows default applies) and the TLS key exchange groups Windows offers, plus the ECC Curve Order policy if set.
+    crypto: obj({
+      tls: arr(obj({ protocol: { type: 'string', enum: ['TLS 1.0', 'TLS 1.1', 'TLS 1.2', 'TLS 1.3'] }, role: { type: 'string', enum: ['client', 'server'] },
+        enabled: int(0, 2 ** 32), disabledByDefault: int(0, 2 ** 32) }, ['protocol', 'role']), 8),
+      eccCurves: arr({ type: 'string', maxLength: 60 }, 40),
+      eccCurvesPolicy: arr({ type: 'string', maxLength: 60 }, 40),
+    }),
     // Since scanner 1.4.0. The driver updates Windows Update offers this computer (search only).
     driverUpdates: obj({ checked: bool, updates: arr(obj({ title: str(300), model: str(200), manufacturer: str(120), provider: str(120), class: str(60), date: day }), 200) }),
     apps: arr(obj({ name: str(260), version: str(80), publisher: str(200) }), 3000),

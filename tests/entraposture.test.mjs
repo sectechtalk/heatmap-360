@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { createEntraPosture, checkSummary, passRate } from '../server/entraposture.mjs';
+import { createEntraPosture, checkSummary, passRate, cisaProduct } from '../server/entraposture.mjs';
 import { createApp } from '../server/index.mjs';
 import { loadConfig } from '../server/config.mjs';
 import { createLocalStore } from '../server/datastore.mjs';
@@ -142,7 +142,8 @@ test('scripts: the app gets the read-only Graph permissions Maester documents, a
 
 test('scripts: the token goes to the container on stdin only, never printed, and Maester runs without telemetry', () => {
   const scan = readFileSync(new URL('../tools/entraposture/Invoke-MaesterScan.ps1', import.meta.url), 'utf8');
-  assert.match(scan, /Invoke-Docker @\('start', '-ai', \$container\) -InputText \$token/);
+  assert.match(scan, /Invoke-Docker @\('start', '-ai', \$container\) -InputText "\$token`n\$exoToken`n\$ippsToken"/);
+  assert.doesNotMatch(scan, /Write-(Output|Host|Verbose|Warning)[^\n]*\$(exo|ipps)Token/i);
   assert.doesNotMatch(scan, /docker (create|run)[^\n]*(-e |--env)/, 'no environment variables into the container');
   assert.doesNotMatch(scan, /Write-(Output|Host|Verbose)[^\n]*\$token/i);
   assert.doesNotMatch(scan, /client_secret/);
@@ -164,4 +165,41 @@ test('scripts: docker runs with errors not stopping the script, so Windows Power
     const rest = scan.replace(fn, '');
     assert.doesNotMatch(rest, /& docker/, `${f}: every docker call goes through Invoke-Docker`);
   }
+});
+
+test('CISA SCuBA: checks are recognized by id, and the summary says which services the run signed in to', () => {
+  assert.equal(cisaProduct('CISA.MS.AAD.3.1'), 'AAD');
+  assert.equal(cisaProduct('CISA.MS.EXO.10.2'), 'EXO');
+  assert.equal(cisaProduct('MT.1005'), null);
+  assert.equal(cisaProduct('CIS.M365.1.1'), null);
+  assert.equal(checkSummary(summary(), '20261122050000').services, null, 'older summaries have no services');
+  const s = checkSummary(summary({ services: { exchangeOnline: true, securityCompliance: 'yes', extra: true } }), '20261122050000');
+  assert.deepEqual(s.services, { exchangeOnline: true, securityCompliance: false }, 'only known services, only true counts');
+  assert.equal(checkSummary(summary({ services: [true] }), '20261122050000').services, null);
+});
+
+test('CISA SCuBA: the page shows the CISA baseline in its own collapsible panel, labeled, with skip reasons', () => {
+  const app = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+  const view = app.slice(app.indexOf('// ---------- Entra posture'), app.indexOf('// ---------- M365 & Azure posture'));
+  assert.match(view, /panel\('CISA SCuBA baseline'/);
+  assert.match(view, /epCisa\(latest\)/);
+  assert.match(view, /CISA SCuBA · /, 'CISA checks are labeled in the attention list');
+  assert.match(view, /href: '#cloudposture'/, 'explains the overlap with Monkey365');
+  assert.match(view, /SHAREPOINT[^\n]*not read-only/);
+});
+
+test('CISA SCuBA: Exchange access is optional, read-only (Global Reader) and the container signs in to it', () => {
+  const ps = readFileSync(new URL('../tools/entraposture/New-MaesterApp.ps1', import.meta.url), 'utf8');
+  assert.match(ps, /\[switch\]\$Exchange/);
+  assert.match(ps, /'f2ef992c-3afb-46b9-b7cf-a126ee74c451'/, 'Global Reader');
+  assert.match(ps, /'Exchange\.ManageAsApp'/);
+  assert.doesNotMatch(ps, /62e90394-69f5-4237-9190-012177145e10|29232cdf-9323-42fd-ade2-1d097af3e4de/, 'never Global Administrator or Exchange Administrator');
+  assert.doesNotMatch(ps.slice(ps.indexOf('#>')), /Sites\.FullControl/, 'no SharePoint full control');
+  const run = readFileSync(new URL('../tools/entraposture/runner/run.ps1', import.meta.url), 'utf8');
+  assert.match(run, /Connect-ExchangeOnline -AccessToken \$exoToken/);
+  assert.match(run, /Connect-IPPSSession -AccessToken \$ippsToken/);
+  assert.match(run, /services      = \$services/);
+  const docker = readFileSync(new URL('../tools/entraposture/runner/Dockerfile', import.meta.url), 'utf8');
+  assert.match(docker, /Install-Module ExchangeOnlineManagement -RequiredVersion [0-9.]+ /);
+  assert.match(docker, /Install-Module DnsClient-PS -RequiredVersion [0-9.]+ /);
 });

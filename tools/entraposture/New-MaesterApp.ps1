@@ -16,7 +16,12 @@
     4. Grants admin consent for the Microsoft Graph application permissions Maester documents
        (https://maester.dev/docs/installation, "Microsoft Graph permissions Maester uses"). Every one is a Read
        permission; the script refuses any permission whose name is not "<Area>.Read.<Scope>". It does not grant
-       Maester's optional ReportSettings.ReadWrite.All, any Exchange, Teams or Azure role, or any Entra directory role.
+       Maester's optional ReportSettings.ReadWrite.All, any Teams or Azure role, or (without -Exchange) any Exchange
+       permission or Entra directory role.
+    4b. With -Exchange only: grants Exchange.ManageAsApp (Office 365 Exchange Online) and the Entra role Global Reader,
+       so Maester's CISA SCuBA Exchange checks (MS.EXO), ORCA and Exchange tests can run. Exchange.ManageAsApp only
+       lets the app sign in to Exchange Online and Security & Compliance PowerShell; what it can do there comes from its
+       Entra role, and Global Reader can only read. This is the same access the Monkey365 app already has.
     5. Saves the tenant ID, the app's client ID and the certificate thumbprint (none of them secret) to
        %LOCALAPPDATA%\HeatMap360\maester.json for tools\entraposture\Invoke-MaesterScan.ps1.
 
@@ -25,12 +30,17 @@
 
 .EXAMPLE
   pwsh -NoProfile -File .\New-MaesterApp.ps1 -TenantId contoso.example
+
+.EXAMPLE
+  pwsh -NoProfile -File .\New-MaesterApp.ps1 -TenantId contoso.example -Exchange
+  Also lets the app read Exchange Online and Security & Compliance (Exchange.ManageAsApp + Global Reader).
 #>
 [CmdletBinding()]
 param(
   [Parameter(Mandatory)][string]$TenantId,
   [string]$DisplayName = 'HeatMap 360 Maester (read-only)',
-  [string]$ConfigFile
+  [string]$ConfigFile,
+  [switch]$Exchange
 )
 $ErrorActionPreference = 'Stop'
 if ($PSVersionTable.PSVersion.Major -lt 7) { throw 'Run this in PowerShell 7 (pwsh), where Microsoft.Graph.Authentication is installed.' }
@@ -50,6 +60,8 @@ $permissions = @(
 )
 foreach ($p in $permissions) { if ($p -notmatch '^[A-Za-z-]+\.Read\.[A-Za-z]+$') { throw "Refusing to grant ${p}: not a read-only permission." } }
 $graphAppId = '00000003-0000-0000-c000-000000000000'
+$exchangeAppId = '00000002-0000-0ff1-ce00-000000000000'      # Office 365 Exchange Online
+$globalReaderId = 'f2ef992c-3afb-46b9-b7cf-a126ee74c451'    # Entra built-in role template: Global Reader (read-only)
 
 # 1. Certificate (reused when the saved config points at one that is still in the store).
 $config = if (Test-Path $ConfigFile) { Get-Content -Raw $ConfigFile | ConvertFrom-Json } else { $null }
@@ -61,7 +73,9 @@ if (-not $cert) {
 }
 
 # 2. Sign in as you, for this script only.
-Connect-MgGraph -TenantId $TenantId -Scopes 'Application.ReadWrite.All', 'AppRoleAssignment.ReadWrite.All' -ContextScope Process -NoWelcome
+$scopes = @('Application.ReadWrite.All', 'AppRoleAssignment.ReadWrite.All')
+if ($Exchange) { $scopes += 'RoleManagement.ReadWrite.Directory' }   # to assign Global Reader, this run only
+Connect-MgGraph -TenantId $TenantId -Scopes $scopes -ContextScope Process -NoWelcome
 try {
   $tenant = (Get-MgContext).TenantId
   $graph = Invoke-MgGraphRequest GET "/v1.0/servicePrincipals(appId='$graphAppId')?`$select=id,appRoles"
@@ -73,14 +87,25 @@ try {
 
   # 3. App registration and service principal.
   $filter = [uri]::EscapeDataString("displayName eq '$DisplayName'")
-  $app = @((Invoke-MgGraphRequest GET "/v1.0/applications?`$filter=$filter&`$select=id,appId,keyCredentials").value) | Select-Object -First 1
-  $access = @{ resourceAppId = $graphAppId; resourceAccess = @($wanted | ForEach-Object { @{ id = $roles[$_]; type = 'Role' } }) }
+  $app = @((Invoke-MgGraphRequest GET "/v1.0/applications?`$filter=$filter&`$select=id,appId,keyCredentials,requiredResourceAccess").value) | Select-Object -First 1
+  $access = @(@{ resourceAppId = $graphAppId; resourceAccess = @($wanted | ForEach-Object { @{ id = $roles[$_]; type = 'Role' } }) })
+  $exo = $null; $manageAsApp = $null
+  if ($Exchange) {
+    $exo = Invoke-MgGraphRequest GET "/v1.0/servicePrincipals(appId='$exchangeAppId')?`$select=id,appRoles"
+    $manageAsApp = @($exo.appRoles | Where-Object { $_.value -eq 'Exchange.ManageAsApp' -and $_.allowedMemberTypes -contains 'Application' })[0].id
+    if (-not $manageAsApp) { throw 'Exchange.ManageAsApp is not offered by Office 365 Exchange Online in this tenant.' }
+    $access += @{ resourceAppId = $exchangeAppId; resourceAccess = @(@{ id = $manageAsApp; type = 'Role' }) }
+  }
+  elseif ($app) {
+    # Keep an Exchange entry added by an earlier -Exchange run.
+    $access += @($app.requiredResourceAccess | Where-Object { $_.resourceAppId -eq $exchangeAppId })
+  }
   if (-not $app) {
     $app = Invoke-MgGraphRequest POST '/v1.0/applications' -Body (@{
         displayName            = $DisplayName
         signInAudience         = 'AzureADMyOrg'
         notes                  = 'HeatMap 360: runs Maester read-only security checks weekly from a container. Read-only Graph application permissions, certificate sign-in, no secret.'
-        requiredResourceAccess = @($access)
+        requiredResourceAccess = $access
         keyCredentials         = @(@{ type = 'AsymmetricX509Cert'; usage = 'Verify'; key = [Convert]::ToBase64String($cert.RawData); displayName = "CN=$DisplayName" })
       } | ConvertTo-Json -Depth 6)
     Write-Output "Created app registration '$DisplayName' (client ID $($app.appId))."
@@ -88,7 +113,7 @@ try {
   else {
     $thumbs = @($app.keyCredentials | ForEach-Object { $_.customKeyIdentifier })
     if ($thumbs -notcontains $cert.Thumbprint) { throw "An app named '$DisplayName' already exists without this computer's certificate. Delete it in Entra, or pass -DisplayName with a new name, and run this again." }
-    Invoke-MgGraphRequest PATCH "/v1.0/applications/$($app.id)" -Body (@{ requiredResourceAccess = @($access) } | ConvertTo-Json -Depth 6) | Out-Null
+    Invoke-MgGraphRequest PATCH "/v1.0/applications/$($app.id)" -Body (@{ requiredResourceAccess = $access } | ConvertTo-Json -Depth 6) | Out-Null
     Write-Output "Reusing app registration '$DisplayName' (client ID $($app.appId))."
   }
   $sp = @((Invoke-MgGraphRequest GET "/v1.0/servicePrincipals?`$filter=$([uri]::EscapeDataString("appId eq '$($app.appId)'"))&`$select=id").value) | Select-Object -First 1
@@ -107,6 +132,21 @@ try {
     $granted++
   }
   Write-Output "Admin consent: $granted permission(s) granted now, $($wanted.Count) in total, all read-only."
+
+  # 4b. Exchange: Exchange.ManageAsApp to sign in, Global Reader (read-only) for what it may see.
+  if ($Exchange) {
+    $exoHave = @((Invoke-MgGraphRequest GET "/v1.0/servicePrincipals/$($sp.id)/appRoleAssignments").value | Where-Object { $_.resourceId -eq $exo.id } | ForEach-Object { $_.appRoleId })
+    if ($exoHave -notcontains $manageAsApp) {
+      Invoke-MgGraphRequest POST "/v1.0/servicePrincipals/$($exo.id)/appRoleAssignedTo" -Body (@{ principalId = $sp.id; resourceId = $exo.id; appRoleId = $manageAsApp } | ConvertTo-Json) | Out-Null
+      Write-Output 'Granted Exchange.ManageAsApp (Office 365 Exchange Online).'
+    }
+    $rf = [uri]::EscapeDataString("principalId eq '$($sp.id)' and roleDefinitionId eq '$globalReaderId'")
+    if (-not @((Invoke-MgGraphRequest GET "/v1.0/roleManagement/directory/roleAssignments?`$filter=$rf").value).Count) {
+      Invoke-MgGraphRequest POST '/v1.0/roleManagement/directory/roleAssignments' -Body (@{ principalId = $sp.id; roleDefinitionId = $globalReaderId; directoryScopeId = '/' } | ConvertTo-Json) | Out-Null
+      Write-Output 'Assigned the Entra role Global Reader (read-only).'
+    }
+    Write-Output 'Exchange access: read-only. It can take up to an hour before Exchange Online accepts the new role.'
+  }
 
   # 5. Save what the scan needs (no secret: the private key stays in the certificate store).
   New-Item -ItemType Directory -Force -Path (Split-Path $ConfigFile) | Out-Null

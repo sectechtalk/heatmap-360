@@ -8,7 +8,8 @@ import { cabFirstFile, decodeXml } from '../bot/cab.mjs';
 import { nameTokens, scoreProduct, rankProducts, cveList, createNvd, matchProduct, productKey, searchWords } from '../bot/nvd.mjs';
 import { openCves, windowsProductName, monthId } from '../bot/msrc.mjs';
 import { firmwareStatus, dellModelPath, parseDellBios, DELL_INDEX } from '../bot/firmware.mjs';
-import { memoryStore, importResult, runLookups, machineItems, offerFor, fixText, deviceName } from '../bot/findings.mjs';
+import { memoryStore, importResult, runLookups, machineItems, offerFor, fixText, deviceName, titleVersion, driverLookup } from '../bot/findings.mjs';
+import { createWingetLookup } from '../bot/apps.mjs';
 import { isCatalogRow, isHistoryRow } from '../bot/catalog.mjs';
 import { checkInventory } from '../server/schema.mjs';
 
@@ -186,4 +187,20 @@ test('drivers: the Windows Update answer shows at import, double-encoded names m
   assert.equal(offer.LatestVersion, '1.0.4.5');
   assert.equal(cat.filter(e => e.Kind === 'driver-offer').length, 1, 'the matched offer is not repeated as its own row');
   assert.ok((await machineItems(store, inv.machineId)).some(e => e.Kind === 'driver-offer' && e.LatestVersion === '1.0.4.5'));
+});
+
+test('driver offers: the version is read from anywhere in the title and fills Latest, with an Update Catalog link', () => {
+  assert.equal(titleVersion('Contoso System Driver Update 2603.9.4.0 for Management Engine Interface #1'), '2603.9.4.0');
+  assert.equal(titleVersion('Contoso - Net - 23.60.1.2'), '23.60.1.2');
+  assert.equal(titleVersion('Contoso driver'), null);
+  const l = driverLookup({ OfferedVersion: null, OfferedDate: '2026-01-13', OfferedTitle: 'Contoso System Driver Update 2603.9.4.0 for Management Engine Interface #1' });
+  assert.equal(l.latest, '2603.9.4.0');
+  assert.match(l.source, /^https:\/\/www\.catalog\.update\.microsoft\.com\/Search\.aspx\?q=/);
+});
+
+test('winget: a nested package folder named like a year is not taken as the newest version', async () => {
+  const listing = { 'manifests/c/Contoso/Reader/Pro': [{ type: 'dir', name: '26.002.22031' }, { type: 'dir', name: '2020' }, { type: 'dir', name: '25.001.1' }],
+    'manifests/c/Contoso/Reader/Pro/2020': [{ type: 'dir', name: '20.005.30000' }] };
+  const fetchImpl = async url => { const k = decodeURIComponent(new URL(url).pathname.replace('/repos/microsoft/winget-pkgs/contents/', '')); return { ok: true, status: 200, json: async () => listing[k] || [] }; };
+  assert.equal(await createWingetLookup({ fetchImpl })('Contoso.Reader.Pro'), '26.002.22031');
 });

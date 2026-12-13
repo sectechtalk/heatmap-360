@@ -17,7 +17,7 @@ export const PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 const MAX_TEXT = 200_000; // characters per tool answer, so one call can't flood the assistant's context
 const SCAN_ID = /^[0-9]{14}-[0-9a-f]{8}$/;
 const SEVERITIES = ['critical', 'high', 'medium', 'low', 'none', 'unscored'];
-const SCAN_SECTIONS = ['summary', 'windows', 'knownIssues', 'apps', 'appIssues', 'health', 'exploited', 'eventLog', 'network', 'networkHealth', 'firmware', 'hardware', 'inventory'];
+const SCAN_SECTIONS = ['summary', 'windows', 'knownIssues', 'apps', 'appIssues', 'health', 'exploited', 'eventLog', 'network', 'networkHealth', 'pqc', 'firmware', 'hardware', 'inventory'];
 
 export const INSTRUCTIONS = [
   'HeatMap 360 reports machine health and known in-the-wild vulnerabilities. All tools are read only.',

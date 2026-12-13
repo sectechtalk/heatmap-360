@@ -1,4 +1,4 @@
-// HeatMap 360 UI. Plain DOM (CSP: script-src 'self'), hash routes: #scans, #scan/<id>, #pentests, #vulnscans, #adposture, #attackpaths, #entraposture, #cloudposture, #chaosmonkey, #setup, #attention, #affected, #catalog, #cases, #case/<id>, #cloud, #exploits, #cves, #patches, #x, #bluesky, #services, #options, #settings, #overview, #guide, #scanner, #compare, #feedback, #start, #project-setup.
+// HeatMap 360 UI. Plain DOM (CSP: script-src 'self'), hash routes: #scans, #scan/<id>, #pentests, #vulnscans, #adposture, #attackpaths, #entraposture, #cloudposture, #chaosmonkey, #pqc, #setup, #attention, #affected, #catalog, #cases, #case/<id>, #cloud, #exploits, #cves, #patches, #x, #bluesky, #services, #options, #settings, #overview, #guide, #scanner, #compare, #feedback, #start, #project-setup.
 'use strict';
 const $ = s => document.querySelector(s);
 function h(tag, props, ...kids) {
@@ -190,11 +190,12 @@ async function viewScans() {
       h('div', {}, h('span', { class: 'n' }, s.length), h('span', { class: 'l' }, 'Scans')),
       h('div', {}, h('span', { class: 'n' }, count(x => x.summary.overall === 'bad')), h('span', { class: 'l' }, 'Need action')),
       h('div', {}, h('span', { class: 'n' }, count(x => x.summary.grade.windows !== 'ok')), h('span', { class: 'l' }, 'Windows not current')),
-      h('div', {}, h('span', { class: 'n' }, s.reduce((n, x) => n + (x.summary.appUpdates || 0), 0)), h('span', { class: 'l' }, 'App updates waiting'))),
+      h('div', {}, h('span', { class: 'n' }, s.reduce((n, x) => n + (x.summary.appUpdates || 0), 0)), h('span', { class: 'l' }, 'App updates waiting')),
+      h('div', {}, h('span', { class: 'n' }, `${count(x => x.mlDsa === true)} of ${s.length}`), h('span', { class: 'l' }, 'Can use ML-DSA certificates'))),
     data.queued.length ? h('p', { class: 'callout' }, `${data.queued.length} scan${data.queued.length > 1 ? 's are' : ' is'} waiting for the bot. Results appear here when it has run.`) : null,
-    table(['Result', 'Computer', 'Windows', 'Windows updates', 'App updates', 'Known issues', 'Scanned'],
+    table(['Result', 'Computer', 'Windows', 'Windows updates', 'App updates', 'Known issues', 'ML-DSA', 'Scanned'],
       data.scans.map(x => x.state === 'rejected'
-        ? h('tr', {}, h('td', {}, chip('bad', 'Rejected')), h('td', { colSpan: 5 }, x.reason), h('td', { class: 'nowrap' }, when(x.receivedAt)))
+        ? h('tr', {}, h('td', {}, chip('bad', 'Rejected')), h('td', { colSpan: 6 }, x.reason), h('td', { class: 'nowrap' }, when(x.receivedAt)))
         : h('tr', { class: 'link', tabIndex: 0, onclick: e => { pressedLink = e.currentTarget; location.hash = `#scan/${x.id}`; }, onkeydown: e => { if (e.key === 'Enter') { pressedLink = e.currentTarget; location.hash = `#scan/${x.id}`; } } },
           h('td', {}, chip(x.summary.overall)),
           h('td', {}, x.computer || h('span', { class: 'muted' }, 'Unknown'), h('div', { class: 'muted small' }, `ID ${x.machineId}`)),
@@ -202,6 +203,7 @@ async function viewScans() {
           h('td', {}, chip(x.summary.grade.windows, x.summary.windowsUpdates ? `${x.summary.windowsUpdates} behind` : WORD[x.summary.grade.windows])),
           h('td', { class: 'num' }, x.summary.appUpdates ?? '–'),
           h('td', { class: 'num' }, x.summary.openIssues ?? '–'),
+          h('td', { title: 'Can Windows on this PC use ML-DSA (post-quantum) certificates? Windows 11 24H2/25H2 with KB5067036, or Windows Server 2025 with KB5087539.' }, x.mlDsa === true ? chip('ok', 'Yes') : x.mlDsa === false ? chip('unknown', 'No') : '–'),
           h('td', { class: 'nowrap' }, when(x.collectedAt || x.receivedAt)))),
       'No scans yet. Share the scanner from "Get the scanner".'),
   ];
@@ -235,6 +237,7 @@ async function viewScan(id) {
         r.eventLog ? area(s.grade.events, 'Event log (last 7 days)', r.eventLog.reason || r.eventLog.error || 'Not checked', 'sec-events') : null,
         r.networkHealth ? area(s.grade.netHealth || 'unknown', 'Network health', r.networkHealth.reason || r.networkHealth.error || 'Not checked', 'sec-nethealth') : null,
         r.network ? area(s.grade.network, 'Network adapters', r.network.reason || r.network.error || 'Not checked', 'sec-network') : null,
+        r.pqc ? area(s.grade.pqc || 'unknown', 'Post-quantum readiness', r.pqc.reason || r.pqc.error || 'Not checked', 'sec-pqc') : null,
         area(s.grade.firmware || 'unknown', 'BIOS / firmware', r.firmware?.reason || r.firmware?.error || 'Inventory listed below', 'sec-hw'))),
     h('div', { id: 'sec-windows' }, panel('Windows updates', inv.os ? `${inv.os.name || 'Windows'} ${inv.os.displayVersion || ''} · build ${w.installedBuild || ''}` : '',
       h('p', {}, chip(s.grade.windows), ' ', w.reason || w.error || 'Not checked'),
@@ -263,6 +266,7 @@ async function viewScan(id) {
         table(['Check', 'Result', 'Detail'], r.networkHealth.checks.map(c => h('tr', {}, h('td', {}, c.label), h('td', {}, chip(c.status)), h('td', { class: 'muted' }, c.detail))))]
         : h('p', { class: 'muted' }, r.networkHealth.reason || r.networkHealth.error || 'Not checked'))) : null,
     r.network ? h('div', { id: 'sec-network' }, networkPanel(r.network)) : null,
+    r.pqc ? h('div', { id: 'sec-pqc' }, pqcPanel(r.pqc)) : null,
     h('div', { id: 'sec-hw' }, panel('Hardware and firmware', r.hardware?.note || '',
       r.firmware ? firmwareBlock(r.firmware) : null,
       r.firmware ? h('h3', {}, 'Inventory') : null,
@@ -324,6 +328,49 @@ function eventsPanel(ev) {
     ev.other?.length ? h('details', {}, h('summary', {}, `${ev.other.length} other error sources`),
       table(['Log', 'Source', 'Event ID', 'Level', 'Times', 'Last seen'], ev.other.map(e => h('tr', {}, h('td', {}, e.log), h('td', {}, e.provider), h('td', { class: 'num' }, e.eventId), h('td', {}, e.level), h('td', { class: 'num' }, e.count), h('td', { class: 'nowrap' }, when(e.lastSeen)))))) : null,
     ev.noiseCount ? h('p', { class: 'muted small' }, `${ev.noiseCount} routine events that Windows logs on healthy computers (such as DCOM 10016) were left out.`) : null);
+}
+
+// ---------- post-quantum readiness (2026-12-08) ----------
+// One scan's PQC checks (bot/pqc.mjs) and the fleet page #pqc (server/pqc.mjs). Report only: the fixes are r360 changes
+// for clients and AD 360 for domain controllers; certificates and CAs belong to Certificates 360.
+const PQC_STATUS = status => chip(status, status === 'info' ? 'Not available yet' : undefined);
+const pqcScoreText = score => (score === null || score === undefined ? 'No score' : `${score}/100`);
+const pqcGrade = score => (score === null || score === undefined ? 'unknown' : score >= 85 ? 'ok' : score >= 50 ? 'warn' : 'bad');
+function pqcPanel(p) {
+  return panel('Post-quantum readiness', `Score ${pqcScoreText(p.score)} · Windows build and TLS settings read by the scanner`,
+    p.status === 'checked' ? [h('p', {}, chip(p.grade), ' ', p.reason),
+      table(['Check', 'Result', 'Detail', 'How to fix'], p.checks.map(c => h('tr', {}, h('td', {}, c.label, h('div', { class: 'muted small' }, `${c.weight} points`)), h('td', {}, PQC_STATUS(c.status)),
+        h('td', { class: 'muted' }, c.detail), h('td', { class: 'small' }, c.fix || '')))),
+      p.sources ? h('p', { class: 'muted small' }, 'Sources: ', link(p.sources.kb, 'KB5067036'), ' · ', link(p.sources.apis, 'PQC APIs in Windows'), ' · ', link(p.sources.groups, 'TLS groups (ML-KEM)'), ' · ', link(p.sources.legacy, 'TLS 1.0/1.1 deprecation')) : null]
+      : h('p', { class: 'muted' }, p.reason || p.error || 'Not checked'));
+}
+async function viewPqc() {
+  const head = h('div', { class: 'page-head' }, h('div', {}, h('h1', {}, 'PQC readiness'),
+    h('p', {}, 'How ready each scanned computer is for post-quantum cryptography: Windows with the ML-KEM and ML-DSA algorithms, TLS 1.0 and 1.1 off, TLS 1.3 on, and the post-quantum TLS key exchange turned on. Scored from the newest scan of each computer. HeatMap 360 only reports; the fixes are r360 changes for clients and AD 360 for domain controllers.')));
+  if (!me.elevated) return [head, gate()];
+  const d = await api('/api/admin/pqc');
+  const cnt = (c, k) => c.counts[k] || 0;
+  const machines = d.machines.map(m => h('tr', {},
+    h('td', {}, h('a', { href: `#scan/${m.scanId}` }, m.computer), h('div', { class: 'muted small' }, [m.windows, `machine ${m.machineId.slice(0, 8)}…`].filter(Boolean).join(' · '))),
+    h('td', {}, chip(pqcGrade(m.score), pqcScoreText(m.score))),
+    h('td', { class: 'small' }, m.checks.map(c => h('div', {}, PQC_STATUS(c.status), ' ', c.label))),
+    h('td', { class: 'small' }, when(m.scannedAt), m.stale ? h('div', {}, chip('warn', 'Old scan')) : null, m.tlsChecked ? null : h('div', { class: 'muted' }, 'Windows build only: rescan with scanner 1.5.0'))));
+  return [head,
+    h('div', { class: 'stack' },
+      panel('Fleet score', `${pqcScoreText(d.score)} average · ${d.ready} of ${d.machines.length} computers ready`,
+        table(['Deadline', 'Date', 'Days left'], d.deadlines.map(x => h('tr', {}, h('td', {}, x.label), h('td', { class: 'nowrap' }, x.date), h('td', {}, String(x.daysLeft))))),
+        h('p', { class: 'muted small' }, 'US federal deadlines for high-value assets and high-impact systems (NSA advisory, December 2026). ', d.tlsChecked < d.machines.length ? `${d.machines.length - d.tlsChecked} computer(s) were scanned with an older scanner, so only their Windows build is scored.` : '')),
+      panel('Checks across all computers', 'How many computers pass each check',
+        table(['Check', 'Points', 'Good', 'Needs attention', 'Action needed', 'Not available yet', 'Not checked', 'How to fix'], d.checks.map(c => h('tr', {},
+          h('td', {}, c.label), h('td', {}, c.weight), h('td', {}, cnt(c, 'ok')), h('td', {}, cnt(c, 'warn')), h('td', {}, cnt(c, 'bad')), h('td', {}, cnt(c, 'info')), h('td', {}, cnt(c, 'unknown')), h('td', { class: 'small' }, c.fix || '')))),
+        h('p', { class: 'muted small' }, 'Sources: ', link(d.sources.kb, 'KB5067036'), ' · ', link(d.sources.apis, 'PQC APIs in Windows'), ' · ', link(d.sources.groups, 'TLS groups (ML-KEM)'), ' · ', link(d.sources.legacy, 'TLS 1.0/1.1 deprecation'))),
+      panel('Computers', 'Lowest score first',
+        table(['Computer', 'Score', 'Checks', 'Scan'], machines, 'No computer has been scanned yet.')),
+      panel('Not on this page', 'Where the rest of PQC readiness lives',
+        h('ul', {},
+          h('li', {}, 'Domain controllers and servers (TLS 1.0/1.1 still on, the KDC certificate) and accounts that sign in with weak-algorithm certificates: AD 360.'),
+          h('li', {}, 'Certificate and template key sizes, ML-DSA CA hierarchy and code signing: Certificates 360.'),
+          h('li', {}, h('a', { href: '#chaosmonkey' }, 'Chaos Monkey'), ' has tests that prove it from a client: Q1 and Q2 check the ML-DSA CA chain and the CAs\' hybrid key exchange, Q3 and Q4 try TLS 1.0 and 1.1 against the DCs and CAs, Q5 to Q7 check this machine.'))))];
 }
 
 function networkPanel(net) {
@@ -961,13 +1008,15 @@ async function viewAdPosture() {
   const setupLink = h('a', { class: 'btn primary', href: '#setup' }, 'Set up PingCastle scans');
   if (!data.configured) return [head, h('div', { class: 'empty' }, h('h2', {}, 'Not available on this copy'),
     h('p', { class: 'muted' }, 'AD posture reports name real accounts and servers, so they stay on the computer that runs the scans. This page works on the local copy of HeatMap 360 on that computer.'), setupLink)];
+  const tools = data.tools || [];
+  if (!data.scans.length && tools.length) return [head, h('p', { class: 'callout' }, 'No PingCastle scans yet. The other AD checks are below.'), ...adToolsView(tools, null)];
   if (!data.scans.length) return [head, h('div', { class: 'empty' }, h('h2', {}, 'No PingCastle scans yet'),
     h('p', { class: 'muted' }, data.folderFound ? 'The AD posture folder is there but holds no PingCastle reports yet. The first one appears after the scheduled task has run.' : 'The AD posture folder has not been created yet. It appears with the first PingCastle scan.'),
     data.skipped ? h('p', { class: 'callout warn' }, `${data.skipped} file${data.skipped > 1 ? 's' : ''} in the folder could not be read as a PingCastle summary and ${data.skipped > 1 ? 'were' : 'was'} skipped.`) : null, setupLink)];
   const domains = [...new Set(data.scans.map(s => s.domain))].sort();
   let domain = data.scans.at(-1).domain;
   const body = h('div', { class: 'stack' });
-  const render = () => body.replaceChildren(...adDomainView(data.scans.filter(s => s.domain === domain)).filter(Boolean));
+  const render = () => body.replaceChildren(...adDomainView(data.scans.filter(s => s.domain === domain)).filter(Boolean), ...adToolsView(tools, domain));
   render();
   const picker = domains.length > 1 ? h('label', { class: 'field inline' }, h('span', {}, 'Domain '),
     h('select', { onchange: e => { domain = e.target.value; activity.flash(`Showing ${domain}…`); render(); } }, domains.map(d => h('option', { value: d, selected: d === domain }, d)))) : null;
@@ -975,6 +1024,22 @@ async function viewAdPosture() {
     data.skipped ? h('p', { class: 'callout warn' }, `${data.skipped} file${data.skipped > 1 ? 's' : ''} in the AD posture folder could not be read as a PingCastle summary and ${data.skipped > 1 ? 'were' : 'was'} skipped.`) : null,
     picker, body,
     h('p', { class: 'muted small' }, 'HeatMap 360 only reports. Fix what PingCastle finds with your normal tools. These reports name real accounts and servers: they stay on this computer and are never uploaded or published.')];
+}
+
+// The other weekly AD checks (tools/adposture/Invoke-AdToolsScan.ps1): ScriptSentry (logon scripts), ADeleg with
+// ADeleginator's rules (delegations) and GPOZaurr (Group Policy). Newest run per tool; "New" = not in the run before.
+const AD_SEV = { critical: ['bad', 'Critical'], high: ['bad', 'High'], medium: ['warn', 'Medium'], low: ['info', 'Low'] };
+const AD_TOOL_LINKS = { ScriptSentry: 'https://github.com/techspence/ScriptSentry', ADeleginator: 'https://github.com/techspence/ADeleginator', GPOZaurr: 'https://github.com/EvotecIT/GPOZaurr' };
+function adToolsView(tools, domain) {
+  const list = tools.filter(t => !domain || t.domain === domain);
+  const head = h('h2', {}, 'Logon scripts, delegations and Group Policy');
+  if (!list.length) return [head, h('p', { class: 'muted' }, 'ScriptSentry, ADeleginator and GPOZaurr have not reported for this domain yet. ', h('a', { href: '#setup' }, 'Set them up'), ' next to the PingCastle task.')];
+  return [head, ...list.map(t => panel(`${t.tool}: ${t.area}`, t.ran ? `${t.findings.length} finding${t.findings.length === 1 ? '' : 's'} on ${when(t.generatedAt)}${t.version ? ` (version ${t.version})` : ''}${t.previous ? `, ${t.previous.count} the week before` : ''}` : `Not run on ${when(t.generatedAt)}`,
+    t.ran
+      ? table(['Severity', 'Check', 'Object', 'Detail', ''], t.findings.map(f => h('tr', {}, h('td', {}, chip(AD_SEV[f.severity][0], AD_SEV[f.severity][1])), h('td', {}, f.title, h('div', { class: 'muted small' }, f.check)),
+        h('td', {}, f.object), h('td', { class: 'muted small' }, f.detail), h('td', {}, f.isNew ? chip('warn', 'New') : ''))), 'Nothing found.')
+      : h('p', { class: 'callout warn' }, t.reason || 'The tool did not run.'),
+    h('p', { class: 'muted small' }, 'Source: ', link(AD_TOOL_LINKS[t.tool], t.tool), '. Read-only. Credentials found in scripts or GPOs are never stored, only the file that holds them.')))];
 }
 
 // ---------- Attack paths (BloodHound CE) ----------
@@ -1110,6 +1175,39 @@ function epTrend(list, what = 'Maester checks') {
 const epReportButton = s => (s.hasReport
   ? h('button', { class: 'btn sm', busy: 'Downloading report…', done: 'Downloaded', fail: 'Download failed', onclick: () => download(`/api/admin/entraposture/${s.id}/report.html`, `Maester-${s.id}.html`) }, 'Report')
   : h('button', { class: 'btn sm', disabled: true, title: 'Maester saved no HTML report for this run' }, 'No report'));
+// CISA SCuBA baseline checks inside Maester's run: tests named CISA.MS.<PRODUCT>.<n>.<n> (see server/entraposture.mjs).
+const CISA_PRODUCTS = { AAD: 'Entra ID', EXO: 'Exchange Online', DEFENDER: 'Defender for Office 365', SHAREPOINT: 'SharePoint and OneDrive', TEAMS: 'Teams', POWERPLATFORM: 'Power Platform', POWERBI: 'Power BI' };
+const cisaProduct = id => /^CISA\.MS\.([A-Z]+)\./.exec(id)?.[1] || null;
+const epArea = t => (cisaProduct(t.id) ? `CISA SCuBA · ${CISA_PRODUCTS[cisaProduct(t.id)] || cisaProduct(t.id)}` : t.block);
+// Why a product's CISA checks were skipped, when HeatMap knows.
+function cisaSkipWhy(key, services) {
+  if (key === 'SHAREPOINT') return 'Left off on purpose: these checks need SharePoint full control, which is not read-only.';
+  if ((key === 'EXO' || key === 'DEFENDER') && services && !services.exchangeOnline) return 'Maester could not sign in to Exchange Online. Give its app read-only Exchange access: see How to set up.';
+  if ((key === 'EXO' || key === 'DEFENDER') && services && !services.securityCompliance) return 'Some need Security & Compliance, which Maester could not sign in to.';
+  if ((key === 'EXO' || key === 'DEFENDER') && !services) return 'This run signed in to Microsoft Graph only, so Exchange checks were skipped.';
+  return '';
+}
+function epCisa(latest) {
+  const cisa = latest.tests.filter(t => cisaProduct(t.id));
+  if (!cisa.length) return null;
+  const keys = [...new Set(cisa.map(t => cisaProduct(t.id)))].sort((a, b) => Object.keys(CISA_PRODUCTS).indexOf(a) - Object.keys(CISA_PRODUCTS).indexOf(b));
+  const n = (list, r) => list.filter(t => t.result === r).length;
+  const rate = list => { const p = n(list, 'Passed'), f = n(list, 'Failed'); return p + f ? `${Math.round((p / (p + f)) * 100)}%` : '–'; };
+  const open = cisa.filter(t => EP_OPEN.has(t.result)).sort(epBySeverity);
+  return panel('CISA SCuBA baseline', `${rate(cisa)} of the CISA checks that ran passed · ${cisa.length} checks`,
+    h('p', { class: 'muted small' }, 'CISA’s Secure Cloud Business Applications (SCuBA) baseline for Microsoft 365, as Maester checks it. The same run as the rest of this page, counted on its own. Exchange is also checked against the CIS benchmark by Monkey365 on the ', h('a', { href: '#cloudposture' }, 'M365 & Azure posture'), ' page: the two baselines overlap in places (forwarding, SPF, DKIM, DMARC) but word and score them differently, so each page keeps its own.'),
+    table(['Product', 'Pass rate', 'Passed', 'Failed', 'Skipped', 'Note'], keys.map(k => {
+      const list = cisa.filter(t => cisaProduct(t.id) === k);
+      const skipped = n(list, 'Skipped') + n(list, 'NotRun');
+      return h('tr', {}, h('td', {}, h('strong', {}, CISA_PRODUCTS[k] || k), ' ', h('code', {}, `MS.${k}`)), h('td', {}, h('strong', {}, rate(list))),
+        h('td', {}, n(list, 'Passed')), h('td', {}, n(list, 'Failed')), h('td', {}, skipped), h('td', { class: 'small muted' }, skipped ? cisaSkipWhy(k, latest.services) : ''));
+    })),
+    h('div', { class: 'stack tight' }, h('h3', {}, 'CISA checks that need attention'),
+      table(['Severity', 'Check', 'Result'], open.map(t => h('tr', {},
+        h('td', { class: 'nowrap' }, t.severity ? chip(EP_TONE[t.severity], t.severity) : h('span', { class: 'muted' }, '–')),
+        h('td', {}, h('code', {}, t.id.replace(/^CISA\./, '')), ' ', t.helpUrl ? link(t.helpUrl, t.title) : t.title),
+        h('td', { class: 'nowrap' }, chip(...EP_RESULT[t.result])))), 'Every CISA check that ran passed.')));
+}
 const epBySeverity = (a, b) => EP_SEVERITY.indexOf(a.severity) - EP_SEVERITY.indexOf(b.severity) || a.id.localeCompare(b.id, undefined, { numeric: true });
 function epTenantView(list) {
   const latest = list.at(-1), prev = list.length > 1 ? list.at(-2) : null;
@@ -1134,12 +1232,14 @@ function epTenantView(list) {
           h('dt', {}, 'Checks'), h('dd', {}, h('strong', {}, c.total), h('span', { class: 'muted small' }, ` · ${c.passed} passed, ${c.failed} failed, ${c.skipped + c.notRun} skipped`)),
           c.error || c.investigate ? [h('dt', {}, 'Need a look'), h('dd', {}, `${c.error} could not be checked, ${c.investigate} to investigate`)] : null,
           h('dt', {}, 'Failed by severity'), h('dd', {}, ['Critical', 'High', 'Medium', 'Low', 'Info'].map(s => [chip(EP_TONE[s], `${s} ${failedBy(s)}`), ' ']))),
-        h('p', { class: 'muted small' }, 'Skipped checks need a license, a service or a permission this run did not have, such as Exchange Online or Teams. The pass rate counts only checks that passed or failed.'))),
+        h('p', { class: 'muted small' }, 'Skipped checks need a license, a service or a permission this run did not have, such as Exchange Online or Teams. The pass rate counts only checks that passed or failed.'),
+        latest.services ? h('p', { class: 'muted small' }, `Signed in to: Microsoft Graph${latest.services.exchangeOnline ? ', Exchange Online' : ''}${latest.services.securityCompliance ? ', Security & Compliance' : ''}.`) : null)),
+    epCisa(latest),
     panel('What needs attention', 'Newest run, most severe first. Maester’s report shows the details and how to fix each one.',
       table(['Severity', 'Check', 'Area', 'Result'], open.map(t => h('tr', {},
         h('td', { class: 'nowrap' }, t.severity ? chip(EP_TONE[t.severity], t.severity) : h('span', { class: 'muted' }, '–')),
         h('td', {}, h('code', {}, t.id), ' ', t.helpUrl ? link(t.helpUrl, t.title) : t.title, fresh.includes(t) ? [' ', chip('warn', 'New')] : null),
-        h('td', {}, t.block),
+        h('td', {}, epArea(t)),
         h('td', { class: 'nowrap' }, chip(...EP_RESULT[t.result])))), 'Every check that ran passed. Nothing to show.'),
       fixed.length ? h('div', { class: 'stack tight' }, h('h3', {}, `Fixed since ${day(prev.generatedAt)}`), h('ul', {}, fixed.map(t => h('li', {}, h('code', {}, t.id), ` ${t.title}`)))) : null),
     panel('Every run', 'Newest first',
@@ -1291,6 +1391,10 @@ const CHAOS_TESTS = [
   ['probe', 'Entra sync', 'H7', 'Sync server requires SMB signing', 'No one can relay to the Entra sync server over SMB.', 'SMB2 negotiate on port 445 against the sync server, no login; reads the signing-required flag.'],
   ['probe', 'AD hygiene and Server 2025', 'G1', 'DCs refuse anonymous LDAP', 'Nobody can read the directory without signing in.', 'Binds anonymously to each DC and searches the domain; passes when the search is refused (reading rootDSE is allowed).'],
   ['probe', 'Enforcement changes', 'V3', 'DCs refuse RC4 service tickets', 'Since the July 2026 RC4 enforcement, no DC hands out an RC4 service ticket.', 'Asks each DC for a service ticket offering only RC4; passes on KDC_ERR_ETYPE_NOSUPP. Needs its own login client: until it is built, it asks each DC for a normal ticket, fails if any ticket this machine holds is RC4, and otherwise reports Could not test.'],
+  ['probe', 'Post-quantum', 'Q1', 'ML-DSA certificate chain validates', 'This machine trusts and can validate a certificate from the post-quantum (ML-DSA) CA, including its revocation check.', 'Finds each CA in AD whose certificate is signed with ML-DSA and builds its chain with Windows\' own chain engine, online revocation on (the same engine certutil -verify -urlfetch uses); passes when it chains to a trusted root with revocation checked. Needs Windows 11 24H2/25H2 with KB5067036 or Windows Server 2025 with KB5087539: an older machine reports Could not test.'],
+  ['probe', 'Post-quantum', 'Q2', 'TLS 1.3 hybrid key exchange offered', 'The CA web servers agree to a post-quantum hybrid key exchange (X25519MLKEM768) over TLS 1.3.', 'Sends a TLS 1.3 ClientHello offering only X25519MLKEM768 to port 443 of each CA host found in AD; passes when the server picks that group, fails when it refuses or answers without it. No login; the connection closes after the server\'s first answer.'],
+  ['probe', 'Post-quantum', 'Q3', 'DCs refuse TLS 1.0 and 1.1', 'No one can talk to a domain controller over the old TLS versions that will never get post-quantum protection.', 'Sends a TLS 1.0 and a TLS 1.1 hello to LDAPS (port 636) on each DC and passes when every DC refuses both. A TLS 1.2 hello first proves the port answers. The hello is written by the test itself, so it works even when this machine has TLS 1.0 turned off.'],
+  ['probe', 'Post-quantum', 'Q4', 'CAs refuse TLS 1.0 and 1.1', 'Certificate enrollment pages only speak current TLS.', 'The same TLS 1.0 and 1.1 hellos against HTTPS (port 443) on each enterprise CA; passes when refused, or when the CA has no HTTPS web enrollment.'],
   ['local', 'NTLM', 'N1', 'NTLMv1 disabled on this machine', 'This machine can neither send nor accept NTLMv1.', 'Windows 11 24H2 or later, or LmCompatibilityLevel = 5 and NtlmMinClientSec / NtlmMinServerSec = 0x20080000.'],
   ['local', 'NTLM', 'N2', 'No NTLMv1 logons', 'Nothing used NTLMv1 here in the last 7 days.', 'Security event 4624 with package "NTLM V1" = 0.'],
   ['local', 'NTLM', 'N4', 'NTLM auditing on', 'Reduction stage 1: NTLM use is logged.', 'AuditReceivingNTLMTraffic = 2 and RestrictSendingNTLMTraffic = 1 or more; DC policy AuditNTLMInDomain set.'],
@@ -1314,6 +1418,9 @@ const CHAOS_TESTS = [
   ['local', 'Windows LAPS', 'W4', 'Used LAPS password is reset', 'A LAPS password someone used stops working within a day.', 'PostAuthenticationResetDelay 1 to 24 hours and PostAuthenticationActions resets the password and signs out or restarts (3, 5 or 11); a delay of 0 fails.'],
   ['local', 'Windows LAPS', 'W5', 'LAPS password is long and complex', 'The local admin password cannot be guessed.', 'PasswordLength 14 or more with PasswordComplexity 4 or more, or a passphrase of 6 or more words.'],
   ['local', 'Enforcement changes', 'V2', 'SMB client blocks NTLM', 'This machine never falls back to NTLM for file shares (the step after N5).', 'SMB client BlockNTLM = 1 (Windows 11 24H2 and later); any exception list is shown.'],
+  ['local', 'Post-quantum', 'Q5', 'TLS 1.0 and 1.1 off on this machine', 'This machine can neither offer nor accept the old TLS versions.', 'Enabled = 0 under SCHANNEL\\Protocols\\TLS 1.0 and TLS 1.1, for both Client and Server. A value that is not set fails, because Windows 11 24H2 and 25H2 still allow them by default.'],
+  ['local', 'Post-quantum', 'Q6', 'Windows has the post-quantum algorithms', 'This machine can use ML-KEM and ML-DSA, and TLS 1.3 is on.', 'Windows 11 24H2 or 25H2 at OS build .7019 or later (KB5067036), or a later Windows; the CNG ML-KEM and ML-DSA providers open; TLS 1.3 is not turned off.'],
+  ['local', 'Post-quantum', 'Q7', 'Post-quantum TLS key exchange on', 'TLS connections from this machine can use a hybrid ML-KEM key exchange.', 'An ML-KEM group (for example x25519_mlkem768) is listed by Get-TlsEccCurve or in the ECC Curve Order policy. Off by default; needs OS build 26100.8514 or later.'],
   ['ad', 'Kerberos', 'K1', 'No Kerberoastable accounts', 'No user account with a service name has a weak, crackable setup.', 'A user account with a servicePrincipalName that allows RC4 (or sets no encryption types, so the domain default applies) or has a password older than 365 days fails.'],
   ['ad', 'Kerberos', 'K2', 'AES only for Kerberos', 'RC4 tickets are not issued.', 'DC policy and this machine allow AES only, and every service account has AES in msDS-SupportedEncryptionTypes.'],
   ['ad', 'Kerberos', 'K3', 'No AS-REP roastable accounts', 'Every account needs Kerberos pre-authentication.', 'Any enabled account with "Do not require Kerberos preauthentication" fails.'],
@@ -1577,7 +1684,8 @@ const OVERVIEW_AREAS = [
     ['Attack paths', 'Who can reach Domain Admins and other risky Active Directory settings, from a weekly BloodHound collection. Local copy only.', '#attackpaths'],
     ['Entra posture', 'Entra ID and Microsoft 365 security checks from a weekly Maester run in a container: the pass rate over time, what failed, what is new and what was fixed. Local copy only.', '#entraposture'],
     ['M365 & Azure posture', 'CIS benchmark checks of Exchange Online, Teams, Purview and Azure from a weekly Monkey365 run in a container, beside Maester’s Entra ID checks: the pass rate over time, what failed, what is new and what was fixed. Local copy only.', '#cloudposture'],
-    ['Chaos Monkey', 'One button per hardening test (NTLM, SMB, LDAP, name resolution, Kerberos, pass-the-hash, AD CS, printers, Windows LAPS, Entra sync, AD hygiene, enforcement changes). Each button creates the test as an r360 remediation that Intune runs. Each test reports PASS, FAIL or COULD NOT TEST.', '#chaosmonkey'],
+    ['Chaos Monkey', 'One button per hardening test (NTLM, SMB, LDAP, name resolution, Kerberos, pass-the-hash, AD CS, printers, Windows LAPS, Entra sync, AD hygiene, enforcement changes, post-quantum). Each button creates the test as an r360 remediation that Intune runs. Each test reports PASS, FAIL or COULD NOT TEST.', '#chaosmonkey'],
+    ['PQC readiness', 'How ready each scanned computer is for post-quantum cryptography: Windows with ML-KEM and ML-DSA, TLS 1.0 and 1.1 off, TLS 1.3 on and the post-quantum TLS key exchange on, scored 0 to 100 per computer and for the fleet, with the federal deadlines.', '#pqc'],
     ['High impact', 'One short list of what deserves attention now: vulnerabilities CISA just confirmed are exploited, zero-day headlines, and long or severe cloud outages. Each item says why it made the cut.', '#attention'],
     ['Incident cases', 'One record per security incident through the NIST lifecycle: triage and severity, a playbook checklist, a timeline, hashed evidence and a post-incident review PDF. Containment links out to Remediation 360, Entity 360 and Federation 360.', '#cases'],
     ['Are we affected?', 'Every exploit on High impact checked against the newest scan of each computer: which have a vulnerable version, which need a check by hand, and which are fine.', '#affected'],
@@ -1777,6 +1885,7 @@ const SETUP_PARTS = [
   ['Web app (hosted copy)', 'Azure Container Apps, scaled to zero when idle. Uploads and results live in a private GitHub repository.', 'setup-hosted'],
   ['Scan processing bot and findings job', 'Node scripts from this repository on the admin desktop: a GitHub self-hosted runner and an hourly Task Scheduler task.', 'setup-hosted'],
   ['AD posture (PingCastle)', 'A weekly Task Scheduler task on the computer that hosts the local copy. Reports stay in a local folder the web app reads.', 'setup-adposture'],
+  ['AD posture (logon scripts, delegations, Group Policy)', 'A second weekly task runs ScriptSentry, ADeleg with ADeleginator\'s rules, and GPOZaurr. Same folder, same page.', 'setup-adtools'],
   ['Attack paths (BloodHound CE)', 'Three BloodHound containers beside the local copy, a collector container and a weekly Task Scheduler task. Summaries stay in a local folder the web app reads.', 'setup-attackpaths'],
   ['Attack path report (AD Miner)', 'A container that turns a copy of BloodHound’s data into a rated HTML report, run by hand when a report is wanted. It has no network and never contacts Active Directory. Reports stay in a local folder the web app reads.', 'setup-adminer'],
   ['Entra posture (Maester)', 'A read-only Entra app with a certificate, a Maester container and a weekly Task Scheduler task. Results stay in a local folder the web app reads.', 'setup-entraposture'],
@@ -1802,6 +1911,16 @@ function viewSetup() {
     "$trigger  = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Sunday -At 3am",
     "$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Hours 1)",
     "Register-ScheduledTask -TaskName 'HeatMap 360 PingCastle' -Action $action -Trigger $trigger -Settings $settings -Description 'Weekly read-only PingCastle health check for the HeatMap 360 AD posture page'",
+  ].join('\n');
+  const adtScript = `${repo}\\tools\\adposture\\Invoke-AdToolsScan.ps1`;
+  const adtFolder = 'C:\\src\\AdTools';
+  const adtRun = `powershell -NoProfile -ExecutionPolicy Bypass -File "${adtScript}" -Domain contoso.example`;
+  const adtModule = 'Install-Module GPOZaurr -Scope CurrentUser';
+  const adtTask = [
+    `$action   = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument '-NoProfile -ExecutionPolicy Bypass -File "${adtScript}" -Domain contoso.example'`,
+    "$trigger  = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Sunday -At 4am",
+    "$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Hours 1)",
+    "Register-ScheduledTask -TaskName 'HeatMap 360 AD tools' -Action $action -Trigger $trigger -Settings $settings -Description 'Weekly read-only ScriptSentry, ADeleg and GPOZaurr checks for the HeatMap 360 AD posture page'",
   ].join('\n');
   const rebuild = `cd ${repo}\ngit pull\ndocker compose up -d --build`;
   const bhDir = `${repo}\\tools\\bloodhound`;
@@ -1838,6 +1957,7 @@ function viewSetup() {
   const mtDir = `${repo}\\tools\\entraposture`;
   const mtBuild = `docker build -t hm360-maester:2.3.0 ${mtDir}\\runner`;
   const mtApp = `pwsh -NoProfile -File "${mtDir}\\New-MaesterApp.ps1" -TenantId contoso.example`;
+  const mtExchange = `pwsh -NoProfile -File "${mtDir}\\New-MaesterApp.ps1" -TenantId contoso.example -Exchange`;
   const mtRunOnce = `powershell -NoProfile -ExecutionPolicy Bypass -File "${mtDir}\\Invoke-MaesterScan.ps1"`;
   const mtTask = [
     `$action   = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument '-NoProfile -ExecutionPolicy Bypass -File "${mtDir}\\Invoke-MaesterScan.ps1"'`,
@@ -1921,6 +2041,29 @@ function viewSetup() {
       h('h3', {}, 'Remove it'),
       ...code("Unregister-ScheduledTask -TaskName 'HeatMap 360 PingCastle' -Confirm:$false"),
       h('p', { class: 'muted small' }, `Then delete ${pcFolder}, the saved account file in %LOCALAPPDATA%\\HeatMap360, and the reports in ${repo}\\data\\adposture, and disable the domain account.`)),
+    section('setup-adtools', 'AD posture: logon scripts, delegations and Group Policy', 'Weekly, read-only, next to PingCastle',
+      h('p', {}, 'Three free tools fill gaps PingCastle leaves. ', h('strong', {}, 'ScriptSentry'), ' finds logon scripts with plaintext credentials, admins with logon scripts, and scripts or shares anyone can change. ', h('strong', {}, 'ADeleg'), ' lists every delegation in the domain and HeatMap 360 applies ', h('strong', {}, 'ADeleginator'), '\'s rules to it: broad groups (Domain Users, Authenticated Users, Everyone) with owner, write-all, create or delete child, or change-owner rights. ', h('strong', {}, 'GPOZaurr'), ' finds empty, unlinked, disabled and broken GPOs, and Group Policy Preferences that still hold a password. The results show under the PingCastle scores on the ', h('a', { href: '#adposture' }, 'AD posture'), ' page.'),
+      h('h3', {}, 'What it needs'),
+      h('ul', {},
+        h('li', {}, 'The PingCastle setup above: ScriptSentry and ADeleg sign in with the same saved domain account.'),
+        h('li', {}, 'GPOZaurr has no sign-in option: it runs as the Windows user running the task, so it needs a domain-joined computer and a domain user. On a computer that is not joined, the page says GPOZaurr was skipped and the other two still run.'),
+        h('li', {}, 'GPOZaurr also needs the RSAT Active Directory and Group Policy Management tools on that computer.')),
+      h('h3', {}, 'Steps'),
+      h('ol', { class: 'steps-list' },
+        step('Download ScriptSentry', h('p', {}, 'Save ', h('code', {}, 'Invoke-ScriptSentry.ps1'), ' from ', link('https://github.com/techspence/ScriptSentry', 'github.com/techspence/ScriptSentry'), ' to ', h('code', {}, `${adtFolder}\\ScriptSentry\\Invoke-ScriptSentry.ps1`), '.')),
+        step('Download ADeleg', h('p', {}, 'Save ', h('code', {}, 'ADeleg.exe'), ' from the v1.2 release of ', link('https://github.com/mtth-bfft/adeleg/releases', 'github.com/mtth-bfft/adeleg'), ' (the command-line version with --csv) to ', h('code', {}, `${adtFolder}\\ADeleg\\ADeleg.exe`), '.')),
+        step('Install GPOZaurr', h('p', {}, 'In PowerShell, as the Windows user the task will run as:'), ...code(adtModule)),
+        step('Run once by hand', h('p', {}, 'Use your domain name. It writes one summary per tool and prints the number of findings.'), ...code(adtRun)),
+        step('Schedule it weekly', h('p', {}, 'Every Sunday at 4 AM, an hour after PingCastle.'), ...code(adtTask))),
+      h('h3', {}, 'Good to know'),
+      h('ul', {},
+        h('li', {}, 'Read-only: the three tools only read AD, SYSVOL and NETLOGON. GPOZaurr is used through its Get- commands only.'),
+        h('li', {}, 'Secrets are never stored: for a credential found in a logon script or a GPO, the summary keeps only the file that holds it.'),
+        h('li', {}, 'ADeleg takes the password on its command line, like PingCastle, so local administrators could see it while it runs.'),
+        h('li', {}, 'The summaries name real accounts, groups and GPOs and stay in the same local folder as the PingCastle reports.')),
+      h('h3', {}, 'Remove it'),
+      ...code("Unregister-ScheduledTask -TaskName 'HeatMap 360 AD tools' -Confirm:$false"),
+      h('p', { class: 'muted small' }, `Then delete ${adtFolder}, run Uninstall-Module GPOZaurr, and delete the adtools-*.json files in ${repo}\\data\\adposture.`)),
     section('setup-attackpaths', 'Attack paths with BloodHound CE', 'Containers beside HeatMap 360, collected weekly, read-only',
       h('p', {}, 'BloodHound Community Edition maps who can take over Active Directory: chains of group memberships, permissions and sessions that lead to Domain Admins. A weekly task collects the domain, loads it into BloodHound and saves a short summary that the ', h('a', { href: '#attackpaths' }, 'Attack paths'), ' page shows. BloodHound itself, at http://localhost:3461, draws each path as a graph.'),
       h('p', { class: 'callout' }, h('strong', {}, 'Why nothing is installed on a domain computer: '), 'BloodHound runs as three Linux containers next to HeatMap 360 (the BloodHound app, Neo4j and Postgres, about 1.5 GB of images and 2 to 3 GB of memory). The collector is bloodhound-ce-python in a throwaway Linux container instead of SharpHound, so there is no collector program on any Windows computer for antivirus to flag. The trade-off: it does not collect certificate services (AD CS) paths, which only SharpHound does.'),
@@ -1977,19 +2120,21 @@ function viewSetup() {
       h('p', { class: 'muted small' }, `Then delete ${repo}\\data\\attackpaths\\adminer.`)),
     section('setup-entraposture', 'Entra posture with Maester', 'Weekly, read-only, in a container on the computer that hosts HeatMap 360',
       h('p', {}, link('https://maester.dev', 'Maester'), ' is a free, open source set of several hundred security checks for Entra ID and Microsoft 365: Conditional Access, authentication methods, privileged roles, app consent, guest access, Intune and more, including the CISA, CIS and EIDSCA baselines. A scheduled task runs it once a week and the ', h('a', { href: '#entraposture' }, 'Entra posture'), ' page shows the pass rate over time, what failed, what is new and what was fixed.'),
-      h('p', { class: 'callout' }, h('strong', {}, 'Why a container and a certificate: '), 'Maester is a PowerShell 7 module. It runs in a Linux container (about 530 MB) with Maester 2.3.0, Pester and the Microsoft Graph module inside, so nothing is installed on the computer. It signs in as its own Entra app with a certificate whose private key is kept in your Windows certificate store and cannot be exported. Each week the scan script uses that certificate to get a Graph access token that expires within about an hour, and hands it to the container. There is no client secret anywhere.'),
+      h('p', { class: 'callout' }, h('strong', {}, 'Why a container and a certificate: '), 'Maester is a PowerShell 7 module. It runs in a Linux container (about 1.5 GB, on Microsoft’s .NET 10 image) with Maester 2.3.0, Pester and the Microsoft Graph and Exchange Online modules inside, so nothing is installed on the computer. It signs in as its own Entra app with a certificate whose private key is kept in your Windows certificate store and cannot be exported. Each week the scan script uses that certificate to get access tokens that expire within about an hour (Graph, plus Exchange Online and Security & Compliance once step 3 is done), and hands them to the container. There is no client secret anywhere.'),
       h('h3', {}, 'What it needs'),
       h('ul', {},
         h('li', {}, 'A Global Administrator (or Privileged Role Administrator), once, to create the app and grant admin consent. The weekly runs need no admin.'),
         h('li', {}, 'PowerShell 7 with the Microsoft.Graph.Authentication module, for the one-time app setup only. The weekly scan runs in Windows PowerShell and needs no module.'),
         h('li', {}, 'Docker Desktop (Linux containers), the same as the local copy.')),
       h('details', {}, h('summary', {}, `The ${mtPermissions.length} Microsoft Graph permissions the app gets (all read-only)`),
-        h('p', { class: 'muted small' }, 'Application permissions, as listed in Maester’s documentation. The setup script refuses any permission that is not a Read permission. It does not grant Maester’s optional ReportSettings.ReadWrite.All, any Exchange, Teams or Azure role, or any Entra directory role.'),
+        h('p', { class: 'muted small' }, 'Application permissions, as listed in Maester’s documentation. The setup script refuses any permission that is not a Read permission. It does not grant Maester’s optional ReportSettings.ReadWrite.All or any Teams or Azure role. Exchange access is a separate, optional step (step 3).'),
         h('ul', { class: 'cols' }, mtPermissions.map(p => h('li', {}, h('code', {}, p))))),
       h('h3', {}, 'Steps'),
       h('ol', { class: 'steps-list' },
-        step('Build the Maester container', ...code(mtBuild), h('p', { class: 'muted small' }, 'Downloads PowerShell 7.4 and the pinned modules from the PowerShell Gallery. A few minutes the first time.')),
+        step('Build the Maester container', ...code(mtBuild), h('p', { class: 'muted small' }, 'Downloads PowerShell 7.6 and the pinned modules from the PowerShell Gallery. A few minutes the first time.')),
         step('Create the read-only app', h('p', {}, 'In PowerShell 7, as the Windows user the weekly task will run as. Use your tenant ID or one of its domain names. A browser window asks you to sign in as a Global Administrator; the sign-in lasts only while the script runs. It makes the certificate, creates the app “HeatMap 360 Maester (read-only)”, grants admin consent and saves the tenant ID, client ID and certificate thumbprint (none secret) to %LOCALAPPDATA%\\HeatMap360\\maester.json.'), ...code(mtApp)),
+        step('Let it read Exchange (for the CISA SCuBA Exchange checks)', h('p', {}, 'Optional, but without it CISA’s MS.EXO checks and Maester’s ORCA and Exchange checks are skipped. Same PowerShell 7 window, as a Global Administrator. It reuses the app and adds two things: the Exchange.ManageAsApp permission, which only lets the app sign in to Exchange Online and Security & Compliance PowerShell, and the Entra role Global Reader, which can read but never change anything. This is the same access the Monkey365 app has. Exchange can take up to an hour to accept the new role.'), ...code(mtExchange),
+          h('p', { class: 'muted small' }, 'CISA’s SharePoint and OneDrive checks stay skipped: Maester needs SharePoint full control for them, which is not read-only.')),
         step('Run the checks once by hand', h('p', {}, 'Takes 5 to 15 minutes and prints the pass and fail counts when it is done.'), ...code(mtRunOnce),
           h('p', { class: 'muted small' }, 'Then open the Entra posture page: the first run is there.')),
         step('Schedule it weekly', h('p', {}, 'Same computer, same Windows user, Sundays at 5 AM (after PingCastle and BloodHound).'), ...code(mtTask))),
@@ -1999,8 +2144,8 @@ function viewSetup() {
       h('h3', {}, 'Good to know'),
       h('ul', {},
         h('li', {}, 'Read-only: the app can read Entra ID and Microsoft 365 settings and nothing else. HeatMap 360 and Maester change nothing in the tenant. Maester’s telemetry and version check are turned off.'),
-        h('li', {}, 'Checks that need a license or a service the tenant does not have, or Exchange Online and Teams (which need extra read-only roles this setup does not grant), show as skipped. The pass rate counts only checks that passed or failed.'),
-        h('li', {}, 'The certificate lasts two years. The scan warns 30 days before it expires. To renew, remove the app as below and run step 2 again.'),
+        h('li', {}, 'Checks that need a license or a service the tenant does not have, Exchange Online before step 3, Teams and SharePoint show as skipped. The pass rate counts only checks that passed or failed.'),
+        h('li', {}, 'The certificate lasts two years. The scan warns 30 days before it expires. To renew, remove the app as below and run steps 2 and 3 again.'),
         h('li', {}, 'To update Maester, change the version in tools\\entraposture\\runner\\Dockerfile and the scan script, then build again.')),
       h('h3', {}, 'Remove it'),
       h('p', {}, 'In PowerShell 7, signed in as a Global Administrator for the app deletion:'),
@@ -2225,7 +2370,7 @@ function favList(current) {
 // ---------- router ----------
 // Page loads give the same feedback as buttons: a spinner on the link that was pressed and on the page's rail entry,
 // and "Loading <page>…" in the status bar until the page is on screen (or the reason it could not load).
-const PAGE_NAMES = { scans: 'Scans', scan: 'the scan', pentests: 'Pen tests', vulnscans: 'Vulnerability scans', adposture: 'AD posture', attackpaths: 'Attack paths', entraposture: 'Entra posture', cloudposture: 'M365 & Azure posture', chaosmonkey: 'Chaos Monkey', setup: 'How to set up', attention: 'High impact', affected: 'Are we affected?', catalog: 'Inventory catalog', cases: 'Incident cases', case: 'the case', cloud: 'Internet - Cloud Services', exploits: 'Internet - Exploits', cves: 'Cloudflare Radar CVEs', patches: 'Internet - Patches',
+const PAGE_NAMES = { scans: 'Scans', scan: 'the scan', pentests: 'Pen tests', vulnscans: 'Vulnerability scans', adposture: 'AD posture', attackpaths: 'Attack paths', entraposture: 'Entra posture', cloudposture: 'M365 & Azure posture', chaosmonkey: 'Chaos Monkey', pqc: 'PQC readiness', setup: 'How to set up', attention: 'High impact', affected: 'Are we affected?', catalog: 'Inventory catalog', cases: 'Incident cases', case: 'the case', cloud: 'Internet - Cloud Services', exploits: 'Internet - Exploits', cves: 'Cloudflare Radar CVEs', patches: 'Internet - Patches',
   x: 'x.com', bluesky: 'Bluesky', services: 'Service health', options: 'Options', actions: 'Options', settings: 'Settings', overview: 'Overview', guide: 'the How To Guide', scanner: 'Get the scanner', feedback: 'Feature requests', start: 'Start here', 'project-setup': 'Project setup' };
 let pressedLink = null, routeSeq = 0, foldPage = null;
 async function route() {
@@ -2246,9 +2391,9 @@ async function route() {
   let failed = null;
   try {
     const content = name === 'scan' ? await viewScan(arg) : name === 'options' || name === 'actions' ? viewOptions() : name === 'services' ? await viewServices() : name === 'attention' ? await viewAttention() : name === 'affected' ? await viewAffected() : name === 'catalog' ? await viewCatalog() : name === 'cases' ? await viewCases() : name === 'case' ? await viewCase(arg)
-      : Object.hasOwn(NEWS_TITLES, name) ? await viewNews(name) : name === 'cves' ? await viewCves() : name === 'x' ? viewX() : name === 'pentests' ? viewPenTests() : name === 'vulnscans' ? viewVulnScans() : name === 'adposture' ? await viewAdPosture() : name === 'attackpaths' ? await viewAttackPaths() : name === 'entraposture' ? await viewEntraPosture() : name === 'cloudposture' ? await viewM365Posture() : name === 'chaosmonkey' ? viewChaosMonkey() : name === 'setup' ? viewSetup() : name === 'bluesky' ? await viewBluesky() : name === 'settings' ? await viewSettings() : name === 'scanner' ? viewScanner() : name === 'guide' ? viewGuide() : name === 'compare' ? viewCompare() : name === 'feedback' ? viewFeedback() : name === 'start' ? viewStart() : name === 'project-setup' ? viewProjectSetup() : name === 'overview' ? viewOverview() : await viewScans();
+      : Object.hasOwn(NEWS_TITLES, name) ? await viewNews(name) : name === 'cves' ? await viewCves() : name === 'x' ? viewX() : name === 'pentests' ? viewPenTests() : name === 'vulnscans' ? viewVulnScans() : name === 'adposture' ? await viewAdPosture() : name === 'attackpaths' ? await viewAttackPaths() : name === 'entraposture' ? await viewEntraPosture() : name === 'cloudposture' ? await viewM365Posture() : name === 'chaosmonkey' ? viewChaosMonkey() : name === 'pqc' ? await viewPqc() : name === 'setup' ? viewSetup() : name === 'bluesky' ? await viewBluesky() : name === 'settings' ? await viewSettings() : name === 'scanner' ? viewScanner() : name === 'guide' ? viewGuide() : name === 'compare' ? viewCompare() : name === 'feedback' ? viewFeedback() : name === 'start' ? viewStart() : name === 'project-setup' ? viewProjectSetup() : name === 'overview' ? viewOverview() : await viewScans();
     if (seq !== routeSeq) { act.done(); return; } // a newer page was asked for while this one loaded
-    view.classList.toggle('wide', ['services', 'cloud', 'exploits', 'cves', 'patches', 'bluesky', 'attention', 'affected', 'catalog', 'cases', 'case', 'adposture', 'attackpaths', 'entraposture', 'cloudposture', 'chaosmonkey'].includes(name));
+    view.classList.toggle('wide', ['services', 'cloud', 'exploits', 'cves', 'patches', 'bluesky', 'attention', 'affected', 'catalog', 'cases', 'case', 'adposture', 'attackpaths', 'entraposture', 'cloudposture', 'chaosmonkey', 'pqc'].includes(name));
     view.replaceChildren(...[content].flat().filter(Boolean));
     // Expand all / Collapse all on every page with more than one section, under the page heading.
     if (view.querySelectorAll('details.fold').length > 1 && !view.querySelector('.fold-bar')) { const top = view.querySelector(':scope > .page-head'); if (top) top.after(foldBar()); else view.prepend(foldBar()); }

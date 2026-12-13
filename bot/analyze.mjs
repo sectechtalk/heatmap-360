@@ -8,8 +8,9 @@ import { firmwareStatus } from './firmware.mjs';
 import { networkHealthChecks } from './nethealth.mjs';
 import { verifyCandidates } from './cve.mjs';
 import { appKnownIssues } from './appissues.mjs';
+import { pqcChecks } from './pqc.mjs';
 
-export const BOT_VERSION = '1.3.0';
+export const BOT_VERSION = '1.4.0';
 const RANK = { ok: 0, info: 0, unknown: 1, warn: 2, bad: 3 };
 const worst = list => list.reduce((w, s) => (RANK[s] > RANK[w] ? s : w), 'ok');
 
@@ -61,6 +62,7 @@ export async function analyze(upload, sources, now = Date.now()) {
   const nics = await section(async () => networkChecks(inv, now));
   const firmware = await section(async () => firmwareStatus(inv, sources.vendorFile, now));
   const netHealth = await section(async () => networkHealthChecks(inv));
+  const pqc = await section(async () => pqcChecks(inv));
   const hardware = { status: 'inventory', note: 'Driver and disk firmware update lookups with each vendor are planned. The BIOS is checked above.' };
 
   const grade = {
@@ -74,6 +76,7 @@ export async function analyze(upload, sources, now = Date.now()) {
     network: nics.status === 'checked' ? nics.grade : 'unknown',
     firmware: firmware.grade ?? 'unknown',
     netHealth: netHealth.status === 'checked' ? netHealth.grade : 'unknown',
+    pqc: pqc.status === 'checked' ? pqc.grade : 'unknown',
   };
   const overall = worst(Object.values(grade).filter(s => s !== 'unknown'));
   return {
@@ -82,7 +85,7 @@ export async function analyze(upload, sources, now = Date.now()) {
     summary: { overall, grade, windowsUpdates: windows.missingCount ?? null, openIssues: knownIssues.open ?? null,
       appUpdates: apps.updates?.length ?? null, healthProblems: health.filter(c => c.status === 'bad' || c.status === 'warn').length, exploited: exploited.affected?.length ?? null, exploitedToVerify: exploited.unverified?.length ?? null, appIssues: appIssues.onInstalled ?? null,
       eventProblems: eventLog.findings?.filter(f => f.status === 'warn' || f.status === 'bad').length ?? null, firmware: firmware.status ?? null,
-      downloadMbps: inv.networkHealth?.speed?.downloadMbps ?? null },
-    windows, knownIssues, apps, appIssues, health, exploited, eventLog, network: nics, networkHealth: netHealth, firmware, hardware,
+      downloadMbps: inv.networkHealth?.speed?.downloadMbps ?? null, pqcScore: pqc.score ?? null },
+    windows, knownIssues, apps, appIssues, health, exploited, eventLog, network: nics, networkHealth: netHealth, pqc, firmware, hardware,
   };
 }

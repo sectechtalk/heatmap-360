@@ -1,16 +1,43 @@
-# Runs inside the hm360-maester container. Reads a Microsoft Graph access token from stdin, runs Maester's read-only
-# checks and writes two files to /out:
-#   summary.json  { schema: hm360.entraposture/1, tool, engineVersion, tenantId, tenantName, generatedAt, counts, tests }
+# Runs inside the hm360-maester container. Reads up to three access tokens from stdin, one per line, runs Maester's
+# read-only checks and writes two files to /out:
+#   summary.json  { schema: hm360.entraposture/1, tool, engineVersion, tenantId, tenantName, generatedAt, counts, tests, services }
 #   report.html   Maester's own report (offered as a download on the Entra posture page, never rendered in it)
-# The token is never written to disk or printed. Maester's telemetry and version check are turned off.
+# Line 1: Microsoft Graph (required). Line 2: Exchange Online. Line 3: Security & Compliance. Lines 2 and 3 may be empty:
+# the app then has no Exchange access and Maester skips the Exchange checks (CISA MS.EXO, ORCA, Exchange MT tests).
+# Tokens are never written to disk or printed. Maester's telemetry and version check are turned off.
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
-# Windows PowerShell pipes a byte order mark before the line and a CR after it, so take just the token's characters.
-$token = if ("$([Console]::In.ReadLine())" -match '[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*') { $Matches[0] } else { $null }
+# Windows PowerShell pipes a byte order mark before the first line and a CR after each, so take just the token's characters.
+function Read-Token { if ("$([Console]::In.ReadLine())" -match '[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*') { $Matches[0] } else { $null } }
+$token = Read-Token
 if (-not $token) { throw 'No Graph access token on stdin.' }
+$exoToken = Read-Token
+$ippsToken = Read-Token
+$Matches = $null
 Connect-MgGraph -AccessToken (ConvertTo-SecureString $token -AsPlainText -Force) -NoWelcome
-Remove-Variable token; $Matches = $null
+Remove-Variable token
+
+# Exchange Online and Security & Compliance, read-only (the app's Entra role is Global Reader). Each is optional: a failed
+# sign-in is reported in summary.services and the run goes on with Graph only. Errors name the service, never the token.
+$services = [ordered]@{ exchangeOnline = $false; securityCompliance = $false }
+if ($exoToken -or $ippsToken) {
+  # The tenant's initial (default) domain, not a custom one, is what -Organization wants.
+  $org = @((Invoke-MgGraphRequest GET '/v1.0/organization?$select=verifiedDomains').value)[0].verifiedDomains |
+    Where-Object { $_.isInitial } | Select-Object -First 1 -ExpandProperty name
+  if (-not $org) { Write-Warning 'No initial domain found; skipping Exchange Online and Security & Compliance.' }
+  else {
+    if ($exoToken) {
+      try { Connect-ExchangeOnline -AccessToken $exoToken -Organization $org -ShowBanner:$false; $services.exchangeOnline = $true }
+      catch { Write-Warning "Exchange Online sign-in failed, its checks will be skipped: $($_.Exception.Message)" }
+    }
+    if ($ippsToken) {
+      try { Connect-IPPSSession -AccessToken $ippsToken -Organization $org -ShowBanner:$false; $services.securityCompliance = $true }
+      catch { Write-Warning "Security & Compliance sign-in failed, its checks will be skipped: $($_.Exception.Message)" }
+    }
+  }
+}
+Remove-Variable exoToken, ippsToken
 
 $work = '/tmp/maester'
 $params = @{
@@ -47,6 +74,7 @@ $summary = [ordered]@{
     notRun = (& $count 'NotRun'); error = (& $count 'Error'); investigate = (& $count 'Investigate')
   }
   tests         = $tests
+  services      = $services
 }
 $html = Join-Path $work 'maester.html'
 if (Test-Path $html) { Copy-Item $html /out/report.html }

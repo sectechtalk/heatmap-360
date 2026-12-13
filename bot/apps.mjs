@@ -30,8 +30,19 @@ export function createWingetLookup({ fetchImpl = (...a) => fetch(...a), token = 
         signal: AbortSignal.timeout(15_000) });
       if (r.status === 404) return null;
       if (!r.ok) throw new Error(`winget catalog lookup failed: HTTP ${r.status}`);
-      const dirs = (await r.json()).filter(e => e.type === 'dir' && isVersionDir(e.name)).map(e => e.name);
-      return dirs.length ? dirs.sort(compareVersions).at(-1) : null;
+      const dirs = (await r.json()).filter(e => e.type === 'dir' && isVersionDir(e.name)).map(e => e.name).sort(compareVersions).reverse();
+      // A folder named like a number can be another package nested under this one (Adobe.Acrobat.Pro has a "2020"
+      // package folder next to its version folders). A version folder holds the .yaml manifests; check the dotless
+      // candidates before trusting them.
+      for (const d of dirs.slice(0, 4)) {
+        if (d.includes('.')) return d;
+        const c = await fetchImpl(`https://api.github.com/repos/microsoft/winget-pkgs/contents/${manifestPath(id)}/${encodeURIComponent(d)}`, {
+          headers: { accept: 'application/vnd.github+json', 'user-agent': 'hm360-bot', 'x-github-api-version': '2022-11-28', ...(token ? { authorization: `Bearer ${token}` } : {}) },
+          signal: AbortSignal.timeout(15_000) });
+        if (!c.ok) throw new Error(`winget catalog lookup failed: HTTP ${c.status}`);
+        if ((await c.json()).some(e => e.type === 'file' && /\.ya?ml$/i.test(e.name))) return d;
+      }
+      return dirs.find(d => d.includes('.')) ?? null;
     })();
     cache.set(id, p);
     p.catch(() => cache.delete(id));

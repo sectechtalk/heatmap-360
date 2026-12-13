@@ -7,7 +7,8 @@
   What is collected: Windows version, build and installed updates; installed programs and their versions (and winget
   package IDs, so newer versions can be looked up); hardware make, model, BIOS, motherboard, CPU, memory, disks and
   device drivers (network, display, storage, audio, Bluetooth, chipset); Defender, BitLocker, Secure Boot, TPM and
-  firewall status; how many critical and error events each Windows component logged in the last 7 days (counts and
+  firewall status; which TLS versions Windows allows (TLS 1.0 to 1.3, as set in the SCHANNEL registry keys) and which TLS
+  key exchange groups it offers, including the post-quantum ML-KEM groups; how many critical and error events each Windows component logged in the last 7 days (counts and
   event IDs only, never the message text); each physical network adapter's model, link speed, duplex, driver and
   power/offload settings, and the Wi-Fi signal strength, band and standard; disk health (wear, temperature,
   uncorrected errors) and battery health; network health: ping time and loss to this computer's gateway, connection
@@ -57,7 +58,7 @@ if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProces
     & $ps64 @relaunch
     exit $LASTEXITCODE
 }
-$ClientVersion = '1.4.1'
+$ClientVersion = '1.5.0'
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 $null = New-Item -ItemType Directory -Path $OutputFolder -Force
 
@@ -120,6 +121,24 @@ function Get-Inventory {
         $fw
     }
     $inv.health = $health
+
+    # Post-quantum readiness (since 1.5.0): which TLS versions Schannel allows, as set in the registry (a missing value
+    # means the Windows default), and the TLS key exchange groups in the order Windows offers them. Settings only.
+    $inv.crypto = Part 'crypto' {
+        $base = 'HKLM:\SYSTEM\CurrentControlSet\Control\SecurityProviders\SCHANNEL\Protocols'
+        # A DWORD reads as a signed number in PowerShell (0xffffffff is -1); report it as the unsigned registry value.
+        $dword = { param($v) if ($null -eq $v) { $null } elseif ([int64]$v -lt 0) { [int64]$v + 4294967296 } else { [int64]$v } }
+        $tls = foreach ($p in 'TLS 1.0', 'TLS 1.1', 'TLS 1.2', 'TLS 1.3') {
+            foreach ($role in 'Client', 'Server') {
+                $k = Get-ItemProperty -Path "$base\$p\$role" -ErrorAction SilentlyContinue
+                [ordered]@{ protocol = $p; role = $role.ToLower()
+                    enabled = (& $dword (Get-Prop $k 'Enabled')); disabledByDefault = (& $dword (Get-Prop $k 'DisabledByDefault')) }
+            }
+        }
+        $curves = @(try { Get-TlsEccCurve -ErrorAction Stop | ForEach-Object { "$_" } } catch { $errors.Add("crypto: Get-TlsEccCurve: $($_.Exception.Message)") })
+        $pol = Get-ItemProperty -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Cryptography\Configuration\SSL\00010002' -ErrorAction SilentlyContinue
+        [ordered]@{ tls = @($tls); eccCurves = @($curves | Select-Object -First 40); eccCurvesPolicy = @(@(Get-Prop $pol 'EccCurves') | Where-Object { $_ } | ForEach-Object { "$_" } | Select-Object -First 40) }
+    }
 
     $hw = [ordered]@{}
     $hw.system = Part 'system' { $cs = Get-CimInstance Win32_ComputerSystem; [ordered]@{ manufacturer = $cs.Manufacturer; model = $cs.Model; family = (Get-Prop $cs 'SystemFamily')

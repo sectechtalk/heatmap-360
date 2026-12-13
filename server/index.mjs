@@ -18,9 +18,11 @@ import { createNews } from './news.mjs';
 import { createBluesky } from './bluesky.mjs';
 import { createAttention } from './attention.mjs';
 import { createExposure } from './exposure.mjs';
+import { pqcRollup } from './pqc.mjs';
 import * as cases from './cases.mjs';
 import { createCves } from './cves.mjs';
 import { createAdPosture } from './adposture.mjs';
+import { mlDsaReady } from '../bot/pqc.mjs';
 import { createAttackPaths } from './attackpaths.mjs';
 import { createEntraPosture } from './entraposture.mjs';
 import { createM365Posture } from './m365posture.mjs';
@@ -52,7 +54,7 @@ export function summarize(r) {
   return { id: r.id, state: 'done', receivedAt: r.receivedAt, processedAt: r.processedAt, collectedAt: inv.collectedAt, machineId: inv.machineId,
     computer: [sys.manufacturer, sys.model].filter(Boolean).join(' ') || null,
     windows: inv.os ? `${inv.os.name || 'Windows'} ${inv.os.displayVersion || ''}`.trim() : null,
-    build: inv.os ? `${inv.os.build}.${inv.os.ubr ?? 0}` : null, summary: r.summary };
+    build: inv.os ? `${inv.os.build}.${inv.os.ubr ?? 0}` : null, mlDsa: inv.os ? mlDsaReady(inv.os, inv.updates).ready : null, summary: r.summary };
 }
 
 export function createApp({ config = loadConfig(process.env, root), store, auth, sessions = new SessionStore(), now = () => Date.now(), clientScript, serviceHealth, news, bluesky, attention, exposure, cves, adposture, attackpaths, entraposture, m365posture } = {}) {
@@ -283,6 +285,10 @@ export function createApp({ config = loadConfig(process.env, root), store, auth,
   // "Are we affected?": each High impact exploit matched against the newest scan of every scanned computer.
   app.get('/api/admin/exposure', requireAdmin, async (req, res, next) => {
     try { res.json(await exposure({ fresh: req.query.fresh === '1' })); } catch (e) { next(e); }
+  });
+  // PQC readiness: the newest scan of every computer, scored by bot/pqc.mjs (server/pqc.mjs).
+  app.get('/api/admin/pqc', requireAdmin, async (req, res, next) => {
+    try { res.json(pqcRollup(await recentResults(), now())); } catch (e) { next(e); }
   });
   // Inventory catalog: every item version once, with lookups and history (bot/catalog.mjs). The findings job writes the
   // snapshot after each run; until then the page says so.

@@ -1,3 +1,6 @@
 # Reviewed false positives (gitleaks fingerprints). Add a line only after checking the match is not a secret.
 # public/nav-sections.js: NAV_COLLAPSE_KEY is a browser storage key name ("e360.nav.collapsed"), not a key.
 3570a48a73506db04e27f3d8433d6821149c6042:public/nav-sections.js:generic-api-key:3
+# Same storage key name in the public heatmap-360 history (export commits 57ef58c and 6324d91).
+57ef58c3293e5d564198b6753ba549ce183ace5f:public/nav-sections.js:generic-api-key:3
+6324d91c832c7cc6b3be646a66baa5717c243f34:public/nav-sections.js:generic-api-key:3

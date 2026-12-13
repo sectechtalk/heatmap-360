@@ -46,6 +46,7 @@ import { verifyCandidates } from './cve.mjs';
 import { knownIssuesSection } from './appissues.mjs';
 import { sortCves, productKey, matchProduct, createNvd } from './nvd.mjs';
 import { createMsrc } from './msrc.mjs';
+import { createDriverVendors, withVendor } from './drivers.mjs';
 import { CATALOG_PREFIX, catalogRef, isCatalogItem, isCatalogRow, isInstallRow, splitDetail, installRow, answerChanges, historyRows, buildSnapshot } from './catalog.mjs';
 
 const ID = /^[0-9]{14}-[0-9a-f]{8}$/;
@@ -312,7 +313,14 @@ export function fixText(v) {
   return back.includes('\ufffd') ? t : back;
 }
 export const deviceName = v => lower(fixText(v)).replace(/\((r|tm|c)\)|[®™©]/g, ' ').replace(/\s+/g, ' ').trim();
-const offerOf = u => ({ version: (String(u.title || '').match(/(\d+(?:\.\d+){1,})\s*$/) || [])[1] || null, date: u.date || null, title: u.title ? fixText(u.title).slice(0, 200) : null });
+// The version in an offer's title: "Intel - System - 2603.9.4.0" or "Intel System Driver Update 2603.9.4.0 for ...".
+// The last dotted number with at least three parts wins; a two-part number at the end is accepted too.
+export function titleVersion(title) {
+  const t = String(title || '');
+  const long = [...t.matchAll(/\b\d+(?:\.\d+){2,}\b/g)].map(m => m[0]);
+  return long.at(-1) || (t.match(/(\d+\.\d+)\s*$/) || [])[1] || null;
+}
+const offerOf = u => ({ version: titleVersion(u.title), date: u.date || null, title: u.title ? fixText(u.title).slice(0, 200) : null });
 export function offerFor(row, updates) {
   const name = deviceName(row.name);
   for (const u of updates) {
@@ -524,8 +532,11 @@ async function baseLookup(e, sources) {
 export function driverLookup(e) {
   const wu = null; // Windows Update itself, on the computer: there is no public page per offer
   if (e.OfferedVersion || e.OfferedDate) {
-    const what = e.OfferedVersion || `a driver dated ${e.OfferedDate}`;
-    return { lookup: 'outdated', latest: e.OfferedVersion || null, latestDate: e.OfferedDate || null, source: wu,
+    const version = e.OfferedVersion || titleVersion(e.OfferedTitle);
+    const what = version || `a driver dated ${e.OfferedDate}`;
+    // Microsoft Update Catalog search for the offer's title: a link for people, never read by the bot.
+    const link = e.OfferedTitle ? `https://www.catalog.update.microsoft.com/Search.aspx?q=${encodeURIComponent(String(e.OfferedTitle).slice(0, 150))}` : wu;
+    return { lookup: 'outdated', latest: version || null, latestDate: e.OfferedDate || null, source: link,
       note: `Windows Update offers ${what}${e.OfferedTitle ? ` ("${e.OfferedTitle}")` : ''}. Install it through Windows Update or the maker's tool.` };
   }
   if (e.OfferCheckedAt) return { lookup: 'current', source: wu, note: `Windows Update offered no newer driver for this device when it was last asked (${String(e.OfferCheckedAt).slice(0, 10)}). The maker may still have a newer one on its own site.` };
@@ -545,6 +556,10 @@ const cveFields = (list, source) => {
 export async function lookupItem(e, sources) {
   const l = await baseLookup(e, sources);
   if (CVE_KINDS.has(e.Kind)) l.cvesChecked = true;
+  if ((e.Kind === 'driver' || e.Kind === 'network-adapter') && sources.driverVendors) {
+    try { Object.assign(l, withVendor(l, await sources.driverVendors.latest({ name: e.Name, vendor: e.Vendor, version: e.InstalledVersion }))); }
+    catch (err) { l.note = `${l.note ? `${l.note} ` : ''}The maker's driver page could not be checked: ${String(err.message || err).slice(0, 120)}`; }
+  }
   if (e.Kind === 'os' && sources.msrc) {
     try {
       const d = e.Detail ? JSON.parse(e.Detail) : {};
@@ -676,7 +691,7 @@ async function main(argv) {
     const { createSources } = await import('./run.mjs');
     const cacheDir = path.resolve(arg('--cache') || path.join(os.homedir(), '.hm360-bot-cache'));
     await mkdir(cacheDir, { recursive: true });
-    const sources = { ...createSources({ cacheDir, githubToken: process.env.GITHUB_TOKEN || null }), nvd: createNvd(), msrc: createMsrc({ dir: cacheDir }) };
+    const sources = { ...createSources({ cacheDir, githubToken: process.env.GITHUB_TOKEN || null }), nvd: createNvd(), msrc: createMsrc({ dir: cacheDir }), driverVendors: createDriverVendors() };
     const r = await runLookups(store, sources, { limit: Number(arg('--limit', 40)), maxAgeHours: Number(arg('--max-age-hours', 24)), log: console.log, confirmed: await readProductChoices(repos) });
     if (!r.items) console.log('findings: nothing due for lookup');
   }

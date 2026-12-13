@@ -128,3 +128,19 @@ test('bot processes the inbox into results and rejects bad uploads', async () =>
   assert.match(bad.rejected, /additional properties/);
   assert.deepEqual((await readdir(path.join(repo, 'inbox'))).sort(), ['escape.json'], 'unknown files are left alone');
 });
+
+// ---- Can this PC use ML-DSA (post-quantum) certificates? From the build the scanner already sends. ----
+import { mlDsaReady } from '../bot/pqc.mjs';
+test('ML-DSA readiness: Windows 11 24H2/25H2 from KB5067036, Server 2025 from KB5087539, nothing older', () => {
+  const r = (os, hf) => mlDsaReady(os, hf);
+  assert.equal(r({ name: 'Microsoft Windows 11 Pro', build: 26100, ubr: 7019 }).ready, true);
+  assert.equal(r({ name: 'Microsoft Windows 11 Pro', build: 26200, ubr: 7462 }).ready, true);
+  assert.equal(r({ name: 'Microsoft Windows 11 Pro', build: 26100, ubr: 6899 }).ready, false);
+  assert.equal(r({ name: 'Microsoft Windows 11 Pro', build: 26100, ubr: 6899 }, [{ id: 'KB5067036' }]).ready, true);
+  assert.equal(r({ name: 'Microsoft Windows 11 Pro', build: 22631, ubr: 9999 }).ready, false);
+  assert.equal(r({ name: 'Microsoft Windows 10 Pro', build: 19045, ubr: 6000 }).ready, false);
+  assert.equal(r({ name: 'Microsoft Windows Server 2025 Datacenter', build: 26100, ubr: 7019 }).ready, false, 'Server needs KB5087539');
+  assert.equal(r({ name: 'Microsoft Windows Server 2025 Datacenter', build: 26100, ubr: 32860 }).ready, true);
+  assert.equal(r(null).status, 'unknown');
+  assert.equal(r({ name: 'Microsoft Windows 10 Pro', build: 19045, ubr: 1 }).status, 'info', 'not ready is information, not a problem grade');
+});
